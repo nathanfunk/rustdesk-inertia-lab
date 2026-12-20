@@ -1,0 +1,755 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>RustDesk pointer inertia lab — trackpad-mode glide playground</title>
+<style>
+  :root { color-scheme: dark; --bg:#0e1116; --panel:#161b23; --panel2:#1d2430; --line:#2a3340; --txt:#e6ebf2; --dim:#93a1b5; --acc:#3ea6ff; --good:#4ade80; --bad:#f87171; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--txt); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  a { color: var(--acc); }
+  .wrap { max-width: 1240px; margin: 0 auto; padding: 14px 14px 40px; }
+  header h1 { font-size: 19px; margin: 0 0 2px; letter-spacing: .2px; }
+  header p { margin: 0; color: var(--dim); font-size: 12.5px; }
+  .layout { display: grid; grid-template-columns: minmax(0,1fr) 360px; gap: 14px; margin-top: 12px; align-items: start; }
+  .layout > * { min-width: 0; }
+  @media (max-width: 900px) { .layout { grid-template-columns: minmax(0,1fr); } }
+  .main { min-width: 0; }
+  aside { min-width: 0; max-width: 100%; }
+  .row > select { width: 100%; min-width: 0; max-width: 100%; }
+  @media (max-width: 420px) { .row > label { flex-basis: 118px; } .row > output { flex-basis: 54px; } }
+  .deskwrap { position: relative; background: #000; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  canvas#desk { display: block; width: 100%; aspect-ratio: 16 / 9; touch-action: none; }
+  .padwrap { margin-top: 10px; }
+  #pad { position: relative; height: 190px; border-radius: 12px; border: 1px dashed #3a4658; background:
+      radial-gradient(120% 140% at 50% 0%, #1b2330 0%, #141a23 60%, #10151d 100%); touch-action: none; user-select: none; -webkit-user-select: none; cursor: crosshair; overflow: hidden; }
+  @media (max-width: 900px) { #pad { height: 34vh; min-height: 190px; } }
+  #pad .hint { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #5d6b7e; font-size: 13px; pointer-events: none; text-align: center; padding: 0 12px; }
+  .padbar { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; align-items: center; }
+  .btn { background: var(--panel2); color: var(--txt); border: 1px solid var(--line); border-radius: 8px; padding: 7px 11px; font: inherit; cursor: pointer; }
+  .btn:hover { border-color: #48607e; }
+  .btn.primary { background: #1f4d7a; border-color: #2f6ea8; }
+  .btn.good { background: #1f5c3a; border-color: #2f8a57; }
+  .readout { font-variant-numeric: tabular-nums; color: var(--dim); font-size: 12px; margin-top: 8px; display: flex; gap: 14px; flex-wrap: wrap; }
+  .readout b { color: var(--txt); font-weight: 600; }
+  .meter { position: relative; height: 8px; border-radius: 6px; background: #202836; overflow: hidden; flex: 1 1 180px; min-width: 140px; align-self: center; }
+  .meter > i { position: absolute; left: 0; top: 0; bottom: 0; width: 0%; background: linear-gradient(90deg, #2563eb, #3ea6ff 55%, #f59e0b 100%); }
+  aside { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+  aside h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .8px; color: var(--dim); margin: 0 0 8px; font-weight: 600; }
+  .presets { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+  .presets button { text-align: left; line-height: 1.3; }
+  .presets button small { display: block; color: var(--dim); font-size: 11.5px; }
+  fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 0 0 10px; padding: 8px 10px 10px; }
+  legend { padding: 0 4px; color: var(--dim); font-size: 12px; }
+  .row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+  .row > label { flex: 0 0 150px; font-size: 12.5px; color: var(--txt); }
+  .row > input[type=range] { flex: 1; min-width: 0; accent-color: var(--acc); }
+  .row > output { flex: 0 0 62px; text-align: right; color: var(--dim); font-variant-numeric: tabular-nums; font-size: 12px; }
+  .row > select { flex: 1; background: var(--panel2); color: var(--txt); border: 1px solid var(--line); border-radius: 6px; padding: 5px; font: inherit; }
+  .row input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--acc); }
+  .row.off { opacity: .42; }
+  details.adv summary { cursor: pointer; color: var(--dim); font-size: 12.5px; margin: 4px 0 6px; }
+  #results { border: 1px solid #2c3f52; background: #12202c; border-radius: 8px; padding: 10px; font-size: 12.5px; margin-bottom: 10px; display: none; }
+  #results b { color: var(--good); }
+  #reportBox { width: 100%; min-height: 110px; background: #0c1118; color: var(--txt); border: 1px solid var(--line); border-radius: 8px; font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 8px; display: none; margin-top: 8px; white-space: pre; }
+  footer { color: var(--dim); font-size: 12px; margin-top: 16px; }
+  footer p { margin: 6px 0; }
+  code { background: #1c2430; padding: 1px 4px; border-radius: 4px; font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Pointer inertia lab — trackpad mode for remote desktops</h1>
+    <p>A playground for tuning "flick → glide" pointer motion, modelled on the RustDesk proposal
+      (<a href="https://github.com/rustdesk/rustdesk/pull/17207" target="_blank" rel="noopener">PR #17207</a>,
+       discussed in <a href="https://github.com/rustdesk/rustdesk/discussions/14201" target="_blank" rel="noopener">#14201</a>).
+      Everything runs locally in your browser; the settings live in the URL.</p>
+  </header>
+
+  <div class="layout">
+    <div class="main">
+      <div class="deskwrap"><canvas id="desk" width="1920" height="1080"></canvas></div>
+
+      <div class="padwrap">
+        <div id="pad" aria-label="trackpad test area">
+          <div class="hint">Swipe here — drag with a mouse or slide a finger, then lift.<br>Tap here = click at the pointer. Space also clicks.</div>
+        </div>
+        <div class="padbar">
+          <button class="btn good" id="btnDrill">Start target drill</button>
+          <button class="btn" id="btnClick">Click at pointer</button>
+          <button class="btn" id="btnReset">Reset pointer</button>
+          <button class="btn" id="btnLink">Copy share link</button>
+          <button class="btn" id="btnReport">Copy report</button>
+        </div>
+        <div class="readout">
+          <span>finger speed <b id="roSpeed">0</b> px/s</span>
+          <span>gain <b id="roGain">1.00×</b></span>
+          <span>glide <b id="roGlide">—</b></span>
+          <span>pointer <b id="roPos">960, 540</b></span>
+          <span class="meter" aria-hidden="true"><i id="roBar"></i></span>
+        </div>
+      </div>
+    </div>
+
+    <aside>
+      <h2>Presets</h2>
+      <div class="presets" id="presets"></div>
+
+      <fieldset>
+        <legend>Model</legend>
+        <div class="row">
+          <label for="p_model">Glide model</label>
+          <select id="p_model">
+            <option value="quad">RustDesk PR — ease-out quad, fixed duration</option>
+            <option value="exp">Exponential decay (viscous drag, iOS-style)</option>
+            <option value="off">No glide</option>
+          </select>
+        </div>
+        <div class="row" data-model="exp">
+          <label for="p_tauMs">τ (decay time)</label>
+          <input id="p_tauMs" type="range" min="30" max="800" step="5">
+          <output id="o_tauMs"></output>
+        </div>
+        <div class="row" data-model="exp">
+          <label for="p_expMin">stop below speed</label>
+          <input id="p_expMin" type="range" min="5" max="120" step="1">
+          <output id="o_expMin"></output>
+        </div>
+        <div class="row">
+          <label for="p_speed">Pointer speed ×</label>
+          <input id="p_speed" type="range" min="0.25" max="3" step="0.05">
+          <output id="o_speed"></output>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Acceleration (finger speed → pointer gain)</legend>
+        <div class="row"><label for="p_accel">Enabled</label><input id="p_accel" type="checkbox"><output></output></div>
+        <div class="row" data-needs="accel">
+          <label for="p_accelStrength">Strength (0–100)</label>
+          <input id="p_accelStrength" type="range" min="0" max="100" step="1">
+          <output id="o_accelStrength"></output>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Glide (lift-off inertia)</legend>
+        <div class="row"><label for="p_glide">Enabled</label><input id="p_glide" type="checkbox"><output></output></div>
+        <div class="row" data-needs="glide" data-model="quad">
+          <label for="p_glideStrength">Duration (0–1000 ms)</label>
+          <input id="p_glideStrength" type="range" min="0" max="100" step="1">
+          <output id="o_glideStrength"></output>
+        </div>
+      </fieldset>
+
+      <details class="adv">
+        <summary>Advanced thresholds &amp; gating</summary>
+        <div class="row"><label for="p_glideFloor">Glide starts above (px/s)</label><input id="p_glideFloor" type="range" min="0" max="1500" step="10"><output id="o_glideFloor"></output></div>
+        <div class="row"><label for="p_glideCap">Glide speed cap (px/s)</label><input id="p_glideCap" type="range" min="100" max="3000" step="50"><output id="o_glideCap"></output></div>
+        <div class="row"><label for="p_glideDivisor">Distance divisor (PR = 2500)</label><input id="p_glideDivisor" type="range" min="400" max="6000" step="50"><output id="o_glideDivisor"></output></div>
+        <div class="row"><label for="p_staleMs">Ignore lift if paused (ms)</label><input id="p_staleMs" type="range" min="0" max="200" step="5"><output id="o_staleMs"></output></div>
+        <div class="row"><label for="p_accelFloor">Accel starts at (px/s)</label><input id="p_accelFloor" type="range" min="0" max="800" step="10"><output id="o_accelFloor"></output></div>
+        <div class="row"><label for="p_accelRange">Accel full-gain span (px/s)</label><input id="p_accelRange" type="range" min="100" max="2500" step="50"><output id="o_accelRange"></output></div>
+        <div class="row"><label for="p_accelMax">Max gain multiplier</label><input id="p_accelMax" type="range" min="0" max="4" step="0.05"><output id="o_accelMax"></output></div>
+        <div class="row"><label for="p_attackMs">Speed filter attack (ms)</label><input id="p_attackMs" type="range" min="4" max="80" step="1"><output id="o_attackMs"></output></div>
+        <div class="row"><label for="p_releaseMs">Speed filter release (ms)</label><input id="p_releaseMs" type="range" min="4" max="150" step="1"><output id="o_releaseMs"></output></div>
+        <div class="row"><label for="p_speedCap">Finger speed cap (px/s)</label><input id="p_speedCap" type="range" min="400" max="4000" step="50"><output id="o_speedCap"></output></div>
+        <div class="row"><label for="p_pauseMs">Reset speed after gap (ms)</label><input id="p_pauseMs" type="range" min="20" max="300" step="5"><output id="o_pauseMs"></output></div>
+      </details>
+
+      <div id="results"></div>
+      <textarea id="reportBox" readonly></textarea>
+    </aside>
+  </div>
+
+  <footer>
+    <p><b>How it works.</b> Drag inside the trackpad. Finger speed is an EMA of recent movement
+      (attack/release). If acceleration is on, movement is multiplied by a smoothstep gain between
+      "accel starts at" and "+ span". On lift, if the last movement was within "ignore lift if paused"
+      and speed is above the glide floor, the pointer glides: the RustDesk model moves
+      <code>D = clamp(v − floor, 0, cap) × duration / divisor</code> CSS px with progress
+      <code>1 − (1 − t/T)²</code> (constant deceleration); the exponential model is
+      <code>D = v·τ</code> with <code>v(t) = v₀·e^(−t/τ)</code>. Any new touch cancels a glide instantly.
+      All speeds are in CSS pixels per second of finger travel (as in the PR); the constant
+      <code>remote px = CSS px × remoteWidth / displayedWidth × pointer speed</code> maps them to the 1920×1080 screen.</p>
+    <p>Reference curves: iOS UIScrollView deceleration <code>.normal = 0.998/ms</code> (τ = 499.5 ms),
+      <code>.fast = 0.99/ms</code> (τ = 99.5 ms); Android OverScroller spline K = ln(0.78)/ln(0.9) ≈ 2.36.
+      Nothing is uploaded or logged. Share a settings link (URL) plus the target-drill numbers in the discussion.</p>
+  </footer>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  // ---------- constants & parameters ----------
+  var RW = 1920, RH = 1080;
+  var DEF = {
+    model: 'quad', speed: 1,
+    accel: 1, accelStrength: 50,
+    glide: 1, glideStrength: 50,
+    glideFloor: 650, glideCap: 1500, glideDivisor: 2500, staleMs: 55,
+    accelFloor: 180, accelRange: 900, accelMax: 2.3,
+    attackMs: 16, releaseMs: 24, speedCap: 1600, pauseMs: 80,
+    tauMs: 499.5, expMin: 20
+  };
+  var FIELDS = [
+    'model', 'speed', 'accel', 'accelStrength', 'glide', 'glideStrength',
+    'glideFloor', 'glideCap', 'glideDivisor', 'staleMs',
+    'accelFloor', 'accelRange', 'accelMax', 'attackMs', 'releaseMs',
+    'speedCap', 'pauseMs', 'tauMs', 'expMin'
+  ];
+  var KEYS = {
+    model: 'model', speed: 'spd', accel: 'acc', accelStrength: 'as', glide: 'gl',
+    glideStrength: 'gs', glideFloor: 'gf', glideCap: 'gc', glideDivisor: 'gd',
+    staleMs: 'sm', accelFloor: 'af', accelRange: 'ar', accelMax: 'ax',
+    attackMs: 'at', releaseMs: 'rl', speedCap: 'sc', pauseMs: 'pm',
+    tauMs: 'tau', expMin: 'em'
+  };
+  var PRESETS = [
+    { name: 'RustDesk PR #17207 — as proposed',
+      note: 'quad glide 500 ms · accel 50 (≤2.15×) · floors 650/180 px/s',
+      v: {} },
+    { name: 'RustDesk PR + gentle glide',
+      note: 'quad glide 250 ms · accel 30',
+      v: { glideStrength: 25, accelStrength: 30 } },
+    { name: 'RustDesk PR, glide only (no accel)',
+      note: 'quad glide 500 ms · accel off',
+      v: { accel: 0 } },
+    { name: 'iOS .normal reference',
+      note: 'exponential τ 499.5 ms (0.998/ms) · accel off · no floor',
+      v: { model: 'exp', tauMs: 499.5, expMin: 20, accel: 0, glideFloor: 0 } },
+    { name: 'iOS .fast reference',
+      note: 'exponential τ 99.5 ms (0.99/ms) · accel off · no floor',
+      v: { model: 'exp', tauMs: 99.5, expMin: 20, accel: 0, glideFloor: 0 } },
+    { name: 'Baseline — no inertia',
+      note: '1:1 pointer, no glide, no accel',
+      v: { model: 'off', accel: 0, glide: 0 } }
+  ];
+
+  var P = {};
+  function resetP(src) {
+    P = {};
+    for (var i = 0; i < FIELDS.length; i++) {
+      var k = FIELDS[i];
+      P[k] = (src && Object.prototype.hasOwnProperty.call(src, k)) ? src[k] : DEF[k];
+    }
+  }
+  resetP(null);
+
+  // ---------- state ----------
+  var desk = document.getElementById('desk');
+  var ctx = desk.getContext('2d');
+  var pad = document.getElementById('pad');
+  var pointer = { x: RW / 2, y: RH / 2 };
+  var trail = [];              // {x,y,age}
+  var mode = 'idle';           // idle | drag
+  var speed = 0;               // finger speed EMA, CSS px/s
+  var lastX = 0, lastY = 0, prevT = 0, lastMoveT = 0;
+  var dirX = 0, dirY = 1;      // last nonzero movement direction
+  var glide = null;
+  var press = null;            // {x,y,t}
+  var movedDuringPress = 0;
+
+  // ---------- drill state ----------
+  var drill = null;            // {n, hits, misses, times, swipes, target:{x,y,shown}, swipesThis}
+  var N_TARGETS = 8, TARGET_R = 30;
+
+  // ---------- coordinate scaling ----------
+  function cssWidth() {
+    var w = desk.getBoundingClientRect().width;
+    return w > 0 ? w : 960;
+  }
+  // remote px per CSS px of finger travel (display-proportional, times pointer speed)
+  function kScale() { return RW / cssWidth() * P.speed; }
+
+  function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
+
+  // ---------- movement ----------
+  function moveRemote(dx, dy) {
+    pointer.x = clamp(pointer.x + dx, 0, RW - 1);
+    pointer.y = clamp(pointer.y + dy, 0, RH - 1);
+  }
+  function gainFor(v) {
+    if (!P.accel) return 1;
+    var f = clamp((v - P.accelFloor) / Math.max(1, P.accelRange), 0, 1);
+    var sm = f * f * (3 - 2 * f);
+    return 1 + sm * P.accelMax * (P.accelStrength / 100);
+  }
+  function updateSpeed(dist, dtMs) {
+    if (dtMs <= 0) return;
+    if (dtMs > P.pauseMs) { speed = 0; return; }
+    var sample = Math.min(dist * 1000 / dtMs, P.speedCap);
+    var rt = sample > speed ? P.attackMs : P.releaseMs;
+    var w = 1 - Math.exp(-dtMs / Math.max(1, rt));
+    speed += (sample - speed) * w;
+  }
+
+  function startGlide(now) {
+    glide = null;
+    if (!P.glide || P.model === 'off') return;
+    if (now - lastMoveT > P.staleMs) return;
+    var v = speed;
+    if (v <= P.glideFloor) return;
+    if (P.model === 'quad') {
+      var T = P.glideStrength * 10;          // 0..100 -> 0..1000 ms
+      if (T <= 0) return;
+      var gs = Math.min(Math.max(v - P.glideFloor, 0), P.glideCap);
+      if (gs <= 0) return;
+      var D = gs * T / P.glideDivisor;        // CSS px
+      glide = { kind: 'quad', t0: now, T: T, D: D, p: 0, dx: dirX, dy: dirY };
+    } else if (P.model === 'exp') {
+      var v0 = Math.min(v, P.speedCap);
+      glide = { kind: 'exp', t0: now, tau: Math.max(10, P.tauMs), v0: v0,
+                D: v0 * P.tauMs / 1000, p: 0, dx: dirX, dy: dirY };
+    }
+  }
+
+  function stepGlide(now) {
+    if (!glide) return;
+    var t = Math.max(0, now - glide.t0), p, done = false;
+    if (glide.kind === 'quad') {
+      var u = clamp(t / glide.T, 0, 1);
+      p = 1 - (1 - u) * (1 - u);
+      if (u >= 1) done = true;
+    } else {
+      p = 1 - Math.exp(-t / glide.tau);
+      if (glide.v0 * Math.exp(-t / glide.tau) < P.expMin) done = true;
+      if (t > glide.tau * 12) done = true;
+    }
+    var dp = p - glide.p;
+    if (dp > 0) {
+      var k = kScale();
+      moveRemote(glide.dx * dp * glide.D * k, glide.dy * dp * glide.D * k);
+    }
+    glide.p = p;
+    if (done) glide = null;
+  }
+
+  // ---------- pad events ----------
+  function padPos(e) { return { x: e.clientX, y: e.clientY }; }
+
+  pad.addEventListener('pointerdown', function (e) {
+    e.preventDefault();
+    if (pad.setPointerCapture) { try { pad.setPointerCapture(e.pointerId); } catch (err) {} }
+    glide = null;                    // any new touch cancels the glide
+    mode = 'drag';
+    var pt = padPos(e);
+    lastX = pt.x; lastY = pt.y; prevT = performance.now(); lastMoveT = prevT;
+    speed = 0; movedDuringPress = 0;
+    press = { x: pt.x, y: pt.y, t: prevT, id: e.pointerId };
+  }, { passive: false });
+
+  pad.addEventListener('pointermove', function (e) {
+    if (mode !== 'drag') return;
+    e.preventDefault();
+    var now = performance.now();
+    var dx = e.clientX - lastX, dy = e.clientY - lastY;
+    var dt = now - prevT;
+    if (dx === 0 && dy === 0) return;
+    lastX = e.clientX; lastY = e.clientY; prevT = now;
+    movedDuringPress += Math.hypot(dx, dy);
+    var d = Math.hypot(dx, dy);
+    if (d > 0) { dirX = dx / d; dirY = dy / d; }
+    updateSpeed(d, dt);
+    var g = gainFor(speed), k = kScale();
+    moveRemote(dx * g * k, dy * g * k);
+    lastMoveT = now;
+  }, { passive: false });
+
+  function endPress(e, cancelled) {
+    if (mode !== 'drag') return;
+    mode = 'idle';
+    var now = performance.now();
+    var p = press; press = null;
+    var isTap = p && !cancelled && (now - p.t) < 350 && movedDuringPress < 10;
+    if (isTap) { doClick(); return; }
+    if (!cancelled) startGlide(now);
+  }
+  pad.addEventListener('pointerup', function (e) { e.preventDefault(); endPress(e, false); }, { passive: false });
+  pad.addEventListener('pointercancel', function (e) { endPress(e, true); }, { passive: false });
+
+  // ---------- clicks & drill ----------
+  function doClick() {
+    if (!drill) { flashRipple(pointer.x, pointer.y, '#9ecbff'); return; }
+    var t = drill.target;
+    if (!t) return;
+    var hit = Math.hypot(pointer.x - t.x, pointer.y - t.y) <= TARGET_R;
+    if (hit) {
+      drill.times.push((performance.now() - t.shown) / 1000);
+      drill.swipes += drill.swipesThis;
+      drill.hits++;
+      flashRipple(t.x, t.y, '#4ade80');
+      if (drill.hits >= N_TARGETS) { finishDrill(); return; }
+      newTarget();
+    } else {
+      drill.misses++;
+      flashRipple(pointer.x, pointer.y, '#f87171');
+      updateResults();
+    }
+  }
+
+  function newTarget() {
+    var m = 160;
+    var x = m + Math.random() * (RW - 2 * m);
+    var y = m + Math.random() * (RH - 2 * m);
+    drill.target = { x: x, y: y, shown: performance.now() };
+    drill.swipesThis = 0;
+  }
+
+  function startDrill() {
+    drill = { hits: 0, misses: 0, times: [], swipes: 0, swipesThis: 0, target: null };
+    newTarget();
+    document.getElementById('results').style.display = 'block';
+    document.getElementById('reportBox').style.display = 'none';
+    updateResults();
+  }
+  function finishDrill() {
+    drill.done = true;
+    drill.target = null;
+    updateResults(true);
+  }
+  function median(a) {
+    if (!a.length) return NaN;
+    var b = a.slice().sort(function (x, y) { return x - y; });
+    var m = Math.floor(b.length / 2);
+    return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2;
+  }
+  function summary() {
+    if (!drill) return '';
+    var med = median(drill.times), mean = drill.times.length ? drill.times.reduce(function (a, b) { return a + b; }, 0) / drill.times.length : NaN;
+    return 'targets ' + drill.hits + '/' + N_TARGETS +
+      ' · median ' + (isFinite(med) ? med.toFixed(2) : '—') + ' s' +
+      ' · mean ' + (isFinite(mean) ? mean.toFixed(2) : '—') + ' s' +
+      ' · swipes ' + drill.swipes + ' (' + (drill.hits ? (drill.swipes / drill.hits).toFixed(1) : '—') + '/target)' +
+      ' · misses ' + drill.misses;
+  }
+  function updateResults(finished) {
+    var box = document.getElementById('results');
+    var html = (finished ? '<b>Drill complete.</b> ' : 'Drill running: ') + esc(summary());
+    if (!finished) html = 'Target <b>' + (drill.hits + 1) + '/' + N_TARGETS + '</b> — glide the pointer onto it and tap. ' + esc(summary());
+    box.innerHTML = html;
+  }
+
+  // ---------- rendering ----------
+  var ripples = [];  // {x,y,c,t}
+  function flashRipple(x, y, c) { ripples.push({ x: x, y: y, c: c, t: performance.now() }); }
+
+  function render(now) {
+    // static background each frame (cheap): gradient + fake desktop icons
+    var g = ctx.createLinearGradient(0, 0, RW, RH);
+    g.addColorStop(0, '#0b1a2e'); g.addColorStop(0.5, '#0e2338'); g.addColorStop(1, '#0a1522');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, RW, RH);
+
+    // faint icon grid to give a sense of a desktop
+    ctx.fillStyle = 'rgba(255,255,255,0.055)';
+    for (var ix = 0; ix < 8; ix++) {
+      for (var iy = 0; iy < 4; iy++) {
+        var x0 = 120 + ix * 150, y0 = 330 + iy * 150;
+        ctx.beginPath();
+        ctx.roundRect(x0, y0, 84, 84, 14);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.05)';
+        ctx.fillRect(x0 + 10, y0 + 96, 64, 10);
+        ctx.fillStyle = 'rgba(255,255,255,0.055)';
+      }
+    }
+    // top bar + bottom dock to resemble a desktop
+    ctx.fillStyle = 'rgba(0,0,0,0.45)'; ctx.fillRect(0, 0, RW, 56);
+    ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.font = '22px system-ui, sans-serif';
+    ctx.fillText('remote desktop — 1920 × 1080', 28, 36);
+    ctx.fillStyle = 'rgba(0,0,0,0.4)'; ctx.fillRect(0, RH - 76, RW, 76);
+
+    var scaleK = kScale();
+
+    // trail
+    for (var i = 0; i < trail.length; i++) {
+      var tr = trail[i];
+      var age = (now - tr.t) / 1400;   // 1.4 s fade
+      if (age >= 1) continue;
+      var a = (1 - age) * 0.5;
+      ctx.beginPath();
+      ctx.arc(tr.x, tr.y, 3 + 5 * age, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(62,166,255,' + a.toFixed(3) + ')';
+      ctx.fill();
+    }
+
+    // ripples
+    for (var r = ripples.length - 1; r >= 0; r--) {
+      var rp = ripples[r];
+      var ra = (now - rp.t) / 600;
+      if (ra >= 1) { ripples.splice(r, 1); continue; }
+      ctx.beginPath();
+      ctx.arc(rp.x, rp.y, TARGET_R + 40 * ra, 0, Math.PI * 2);
+      ctx.strokeStyle = rp.c; ctx.globalAlpha = 1 - ra; ctx.lineWidth = 5; ctx.stroke(); ctx.globalAlpha = 1;
+    }
+
+    // target
+    if (drill && drill.target) {
+      var tg = drill.target, pulse = 0.5 + 0.5 * Math.sin(now / 260);
+      ctx.beginPath(); ctx.arc(tg.x, tg.y, TARGET_R, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(74,222,128,0.22)'; ctx.fill();
+      ctx.lineWidth = 4 + 2 * pulse; ctx.strokeStyle = '#4ade80'; ctx.stroke();
+      ctx.beginPath(); ctx.arc(tg.x, tg.y, 4, 0, Math.PI * 2); ctx.fillStyle = '#bbf7d0'; ctx.fill();
+    }
+
+    // pointer: circle with crosshair
+    ctx.beginPath(); ctx.arc(pointer.x, pointer.y, 11, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255,255,255,0.92)'; ctx.fill();
+    ctx.lineWidth = 3; ctx.strokeStyle = '#0b0f14'; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(pointer.x - 20, pointer.y); ctx.lineTo(pointer.x - 12, pointer.y);
+    ctx.moveTo(pointer.x + 12, pointer.y); ctx.lineTo(pointer.x + 20, pointer.y);
+    ctx.moveTo(pointer.x, pointer.y - 20); ctx.lineTo(pointer.x, pointer.y - 12);
+    ctx.moveTo(pointer.x, pointer.y + 12); ctx.lineTo(pointer.x, pointer.y + 20);
+    ctx.strokeStyle = 'rgba(62,166,255,0.9)'; ctx.lineWidth = 2.5; ctx.stroke();
+  }
+
+  function esc(s) { return String(s).replace(/[&<>]/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]; }); }
+
+  // main loop
+  var lastSampleT = 0;
+  function frame(now) {
+    stepGlide(now);
+    if (mode !== 'drag' && !glide && now - lastMoveT > 300) speed = 0;
+    // record trail each frame if pointer moved
+    if (!trail.length || trail[trail.length - 1].x !== pointer.x || trail[trail.length - 1].y !== pointer.y) {
+      trail.push({ x: pointer.x, y: pointer.y, t: now });
+      if (trail.length > 120) trail.shift();
+    }
+    render(now);
+    // readouts
+    if (now - lastSampleT > 66) {
+      lastSampleT = now;
+      document.getElementById('roSpeed').textContent = Math.round(speed);
+      document.getElementById('roGain').textContent = gainFor(speed).toFixed(2) + '×';
+      document.getElementById('roGlide').textContent = glide ?
+        (glide.kind === 'quad' ? ('quad ' + Math.round(glide.T) + ' ms') : ('exp τ ' + Math.round(glide.tau) + ' ms')) : '—';
+      document.getElementById('roPos').textContent = Math.round(pointer.x) + ', ' + Math.round(pointer.y);
+      var bar = document.getElementById('roBar');
+      bar.style.width = clamp(speed / 1600 * 100, 0, 100).toFixed(1) + '%';
+    }
+    requestAnimationFrame(frame);
+  }
+
+  // ---------- controls ----------
+  var numbers = {  // key: [min, max, decimals, unit, label]
+    speed: [0.25, 3, 2, '×', 'Pointer speed ×'],
+    accelStrength: [0, 100, 0, '', 'Accel strength'],
+    glideStrength: [0, 100, 0, '', 'Glide duration'],
+    glideFloor: [0, 1500, 0, ' px/s', 'Glide floor'],
+    glideCap: [100, 3000, 0, '', 'Glide speed cap'],
+    glideDivisor: [400, 6000, 0, '', 'Distance divisor'],
+    staleMs: [0, 200, 0, ' ms', 'Stale lift'],
+    accelFloor: [0, 800, 0, ' px/s', 'Accel floor'],
+    accelRange: [100, 2500, 0, ' px/s', 'Accel span'],
+    accelMax: [0,4,2,'×','Accel max gain'],
+    attackMs: [4, 80, 0, ' ms', 'Attack'],
+    releaseMs: [4, 150, 0, ' ms', 'Release'],
+    speedCap: [400, 4000, 0, ' px/s', 'Finger speed cap'],
+    pauseMs: [20, 300, 0, ' ms', 'Pause reset'],
+    tauMs: [30, 800, 0, ' ms', 'Time constant τ'],
+    expMin: [5, 120, 0, ' px/s', 'Stop speed']
+  };
+
+  var els = {};  // key -> input element
+  function fmt(key) {
+    var spec = numbers[key];
+    var v = P[key];
+    if (key === 'glideStrength') return Math.round(v * 10) + ' ms';
+    if (spec) return (spec[2] ? Number(v).toFixed(spec[2]) : Math.round(v)) + spec[3];
+    return String(v);
+  }
+  function syncUI() {
+    for (var k in els) {
+      var el = els[k];
+      if (el.type === 'checkbox') el.checked = !!P[k];
+      else el.value = P[k];
+      var out = document.getElementById('o_' + k);
+      if (out) out.textContent = fmt(k);
+    }
+    // show/hide model-specific rows
+    var rows = document.querySelectorAll('[data-model]');
+    for (var i = 0; i < rows.length; i++) {
+      var m = rows[i].getAttribute('data-model');
+      rows[i].style.display = (P.model === m) ? '' : 'none';
+    }
+    // dim disabled groups
+    var acc = document.querySelectorAll('[data-needs="accel"]');
+    for (var j = 0; j < acc.length; j++) acc[j].classList.toggle('off', !P.accel);
+    var gl = document.querySelectorAll('[data-needs="glide"]');
+    for (var q = 0; q < gl.length; q++) gl[q].classList.toggle('off', !P.glide || P.model === 'off');
+    // disable off-model rows for exp/off
+    var all = document.querySelectorAll('input[id^="p_"], select[id^="p_"]');
+    for (var a = 0; a < all.length; a++) {
+      var id = all[a].id.slice(2), dis = false;
+      if (id === 'tauMs' || id === 'expMin') dis = P.model !== 'exp';
+      if (id === 'glideStrength') dis = (P.model !== 'quad');
+      if (id.indexOf('accel') === 0 && id !== 'accel') dis = dis || !P.accel;
+      if ((id === 'glideFloor' || id === 'glideCap' || id === 'glideDivisor' || id === 'staleMs') && P.model === 'off') dis = true;
+      all[a].disabled = dis;
+    }
+  }
+  function pushURL() {
+    var q = new URLSearchParams();
+    for (var i = 0; i < FIELDS.length; i++) {
+      var k = FIELDS[i], v = P[k];
+      if (typeof v === 'number') v = Math.round(v * 100) / 100;
+      q.set(KEYS[k], String(v));
+    }
+    var url = location.pathname + '?' + q.toString() + location.hash;
+    history.replaceState(null, '', url);
+  }
+  function onChange(key) {
+    pushURL();
+    syncUI();
+  }
+  var boolKeys = { accel: 1, glide: 1 };
+
+  function buildControls() {
+    for (var k in numbers) {
+      var el = document.getElementById('p_' + k);
+      if (!el) continue;
+      els[k] = el;
+      (function (key) {
+        el.addEventListener('input', function () {
+          P[key] = key === 'speed' ? parseFloat(el.value) : (key === 'accelMax' ? parseFloat(el.value) : Number(el.value));
+          onChange(key);
+        });
+      })(k);
+    }
+    var modelEl = document.getElementById('p_model');
+    els.model = modelEl;
+    modelEl.addEventListener('change', function () { P.model = modelEl.value; onChange('model'); });
+    var keysB = ['accel', 'glide'];
+    for (var i = 0; i < keysB.length; i++) {
+      var b = document.getElementById('p_' + keysB[i]);
+      els[keysB[i]] = b;
+      (function (key) {
+        b.addEventListener('change', function () { P[key] = b.checked ? 1 : 0; onChange(key); });
+      })(keysB[i]);
+    }
+  }
+
+  function readURL() {
+    var q = new URLSearchParams(location.search);
+    if (!q.toString()) return false;
+    var rev = {};
+    for (var k in KEYS) rev[KEYS[k]] = k;
+    q.forEach(function (val, key) {
+      var k = rev[key];
+      if (!k) return;
+      if (k === 'model') P.model = val;
+      else if (k === 'accel' || k === 'glide') P[k] = val === '1' ? 1 : 0;
+      else if (isFinite(parseFloat(val))) P[k] = parseFloat(val);
+    });
+    return true;
+  }
+
+  function buildPresets() {
+    var box = document.getElementById('presets');
+    PRESETS.forEach(function (pr, i) {
+      var b = document.createElement('button');
+      b.className = 'btn' + (i === 0 ? ' primary' : '');
+      b.innerHTML = esc(pr.name) + '<small>' + esc(pr.note) + '</small>';
+      b.addEventListener('click', function () {
+        var v = Object.assign({}, DEF, pr.v);
+        resetP(v);
+        pushURL(); syncUI();
+      });
+      box.appendChild(b);
+    });
+  }
+
+  // ---------- report ----------
+  function paramsLine() {
+    return 'model=' + P.model + ', speed=' + P.speed + ', accel=' + P.accel + '/' + P.accelStrength +
+      ', glide=' + P.glide + '/' + P.glideStrength + ', glideFloor=' + P.glideFloor +
+      ', glideCap=' + P.glideCap + ', glideDivisor=' + P.glideDivisor +
+      ', staleMs=' + P.staleMs + ', accelFloor=' + P.accelFloor + ', accelRange=' + P.accelRange +
+      ', accelMax=' + P.accelMax + ', attackMs=' + P.attackMs + ', releaseMs=' + P.releaseMs +
+      ', speedCap=' + P.speedCap + ', pauseMs=' + P.pauseMs + ', tauMs=' + P.tauMs + ', expMin=' + P.expMin;
+  }
+  function copyText(t, btn) {
+    var done = function () { if (btn) { var o = btn.textContent; btn.textContent = 'Copied'; setTimeout(function () { btn.textContent = o; }, 1200); } };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(t).then(done, function () { fallbackCopy(t); done(); });
+    } else { fallbackCopy(t); done(); }
+  }
+  function fallbackCopy(t) {
+    var ta = document.createElement('textarea');
+    ta.value = t; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); } catch (err) {}
+    document.body.removeChild(ta);
+  }
+
+  // ---------- wire up buttons ----------
+  document.getElementById('btnDrill').addEventListener('click', function () {
+    if (drill && !drill.done) { drill = null; document.getElementById('results').style.display = 'none'; }
+    startDrill();
+  });
+  document.getElementById('btnClick').addEventListener('click', function () { doClick(); });
+  document.getElementById('btnReset').addEventListener('click', function () {
+    pointer.x = RW / 2; pointer.y = RH / 2; trail.length = 0; glide = null; speed = 0;
+  });
+  document.getElementById('btnLink').addEventListener('click', function (e) {
+    pushURL();
+    copyText(location.href, e.currentTarget);
+  });
+  document.getElementById('btnReport').addEventListener('click', function (e) {
+    showReport();
+    var box = document.getElementById('reportBox');
+    box.style.display = 'block';
+    copyText(box.value, e.currentTarget);
+  });
+  window.addEventListener('keydown', function (e) {
+    if (e.code === 'Space' || e.code === 'Enter') {
+      if (document.activeElement && /INPUT|SELECT|TEXTAREA|BUTTON/.test(document.activeElement.tagName)) return;
+      e.preventDefault(); doClick();
+    }
+    if (e.key === 'r' || e.key === 'R') { pointer.x = RW / 2; pointer.y = RH / 2; trail.length = 0; glide = null; speed = 0; }
+  });
+
+  // count swipes during drill on pointerdown
+  pad.addEventListener('pointerdown', function () {
+    if (drill && !drill.done && drill.target) drill.swipesThis++;
+  });
+
+  // report box
+  function showReport() {
+    var box = document.getElementById('reportBox');
+    var lines = [];
+    lines.push('RustDesk pointer inertia lab report');
+    lines.push('settings: ' + paramsLine());
+    lines.push('url: ' + location.href);
+    lines.push('device: ' + (navigator.platform || '?') + ' | ' + (navigator.userAgent || '').slice(0, 140));
+    if (drill && drill.times.length) lines.push('drill: ' + summary());
+    box.value = lines.join('\n');
+  }
+
+  // ---------- boot ----------
+  buildControls();
+  buildPresets();
+  if (!readURL()) resetP(null);
+  syncUI();
+  pushURL();
+  requestAnimationFrame(frame);
+
+  // expose for automated tests
+  window.__lab = {
+    get P() { return P; },
+    get pointer() { return { x: pointer.x, y: pointer.y }; },
+    get speed() { return speed; },
+    get glide() { return glide ? { kind: glide.kind, T: glide.T, D: glide.D, tau: glide.tau } : null; },
+    get drill() { return drill; },
+    kScale: kScale,
+    startDrill: startDrill, doClick: doClick,
+    place: function (x, y) { pointer.x = x; pointer.y = y; },
+    paramsLine: paramsLine
+  };
+})();
+</script>
+</body>
+</html>
