@@ -1,5 +1,7 @@
 # RustDesk pointer inertia lab
 
+Live: https://nathanfunk.github.io/rustdesk-inertia-lab/
+
 A single-file, dependency-free web page for feeling and tuning trackpad-mode **pointer inertia**
 ("flick → glide") for remote desktops.
 
