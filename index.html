@@ -21,13 +21,15 @@
   aside { min-width: 0; max-width: 100%; }
   .row > select { width: 100%; min-width: 0; max-width: 100%; }
   @media (max-width: 420px) { .row > label { flex-basis: 118px; } .row > output { flex-basis: 54px; } }
-  .deskwrap { position: relative; background: #000; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
-  canvas#desk { display: block; width: 100%; aspect-ratio: 16 / 9; touch-action: pan-y; }
-  .padwrap { margin-top: 10px; }
-  #pad { position: relative; height: 190px; border-radius: 12px; border: 1px dashed #3a4658; background:
-      radial-gradient(120% 140% at 50% 0%, #1b2330 0%, #141a23 60%, #10151d 100%); touch-action: none; user-select: none; -webkit-user-select: none; cursor: crosshair; overflow: hidden; }
-  @media (max-width: 900px) { #pad { height: 34vh; min-height: 190px; } }
-  #pad .hint { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #5d6b7e; font-size: 13px; pointer-events: none; text-align: center; padding: 0 12px; }
+  .deskwrap, #stage { position: relative; background: #000; border: 1px solid var(--line); border-radius: 10px; overflow: hidden;
+      display: flex; align-items: center; justify-content: center;
+      aspect-ratio: 16 / 9; touch-action: none; user-select: none; -webkit-user-select: none; cursor: crosshair; }
+  @media (max-width: 900px) and (pointer: coarse) { #stage { aspect-ratio: auto; height: 56vh; min-height: 270px; } }
+  canvas#desk { display: block; touch-action: none; }
+  .hint { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); max-width: 92%;
+      background: rgba(8, 12, 18, .78); border: 1px solid #2b3644; color: #b9c6d8; font-size: 12px; line-height: 1.35;
+      padding: 6px 12px; border-radius: 999px; text-align: center; pointer-events: none; }
+  .hint.gone { display: none; }
   .padbar { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; align-items: center; }
   .btn { background: var(--panel2); color: var(--txt); border: 1px solid var(--line); border-radius: 8px; padding: 7px 11px; font: inherit; cursor: pointer; }
   .btn:hover { border-color: #48607e; }
@@ -68,26 +70,24 @@
 
   <div class="layout">
     <div class="main">
-      <div class="deskwrap"><canvas id="desk" width="1920" height="1080"></canvas></div>
+      <div class="deskwrap" id="stage" aria-label="remote screen and trackpad — drag or swipe here to move the pointer">
+        <canvas id="desk" width="1920" height="1080"></canvas>
+        <div class="hint" id="stageHint">Drag or swipe anywhere here to move the pointer · tap = click</div>
+      </div>
 
-      <div class="padwrap">
-        <div id="pad" aria-label="trackpad test area">
-          <div class="hint">Swipe here — drag with a mouse or slide a finger, then lift.<br>Tap here = click at the pointer. Space also clicks.</div>
-        </div>
-        <div class="padbar">
-          <button class="btn good" id="btnDrill">Start target drill</button>
-          <button class="btn" id="btnClick">Click at pointer</button>
-          <button class="btn" id="btnReset">Reset pointer</button>
-          <button class="btn" id="btnLink">Copy share link</button>
-          <button class="btn" id="btnReport">Copy report</button>
-        </div>
-        <div class="readout">
-          <span>finger speed <b id="roSpeed">0</b> px/s</span>
-          <span>gain <b id="roGain">1.00×</b></span>
-          <span>glide <b id="roGlide">—</b></span>
-          <span>pointer <b id="roPos">960, 540</b></span>
-          <span class="meter" aria-hidden="true"><i id="roBar"></i></span>
-        </div>
+      <div class="padbar">
+        <button class="btn good" id="btnDrill">Start target drill</button>
+        <button class="btn" id="btnClick">Click at pointer</button>
+        <button class="btn" id="btnReset">Reset pointer</button>
+        <button class="btn" id="btnLink">Copy share link</button>
+        <button class="btn" id="btnReport">Copy report</button>
+      </div>
+      <div class="readout">
+        <span>finger speed <b id="roSpeed">0</b> px/s</span>
+        <span>gain <b id="roGain">1.00×</b></span>
+        <span>glide <b id="roGlide">—</b></span>
+        <span>pointer <b id="roPos">960, 540</b></span>
+        <span class="meter" aria-hidden="true"><i id="roBar"></i></span>
       </div>
 
       <p class="intro">A playground for tuning "flick → glide" pointer motion, modelled on the RustDesk proposal
@@ -168,7 +168,8 @@
   </div>
 
   <footer>
-    <p><b>How it works.</b> Drag inside the trackpad. Finger speed is an EMA of recent movement
+    <p><b>How it works.</b> Screen and trackpad are the same area: drag or swipe on the screen to move
+      the pointer, tap to click. Finger speed is an EMA of recent movement
       (attack/release). If acceleration is on, movement is multiplied by a smoothstep gain between
       "accel starts at" and "+ span". On lift, if the last movement was within "ignore lift if paused"
       and speed is above the glide floor, the pointer glides: the RustDesk model moves
@@ -245,7 +246,8 @@
   // ---------- state ----------
   var desk = document.getElementById('desk');
   var ctx = desk.getContext('2d');
-  var pad = document.getElementById('pad');
+  var stage = document.getElementById('stage');       // desktop + trackpad in one area
+  var stageHint = document.getElementById('stageHint');
   var pointer = { x: RW / 2, y: RH / 2 };
   var trail = [];              // {x,y,age}
   var mode = 'idle';           // idle | drag
@@ -261,6 +263,15 @@
   var N_TARGETS = 8, TARGET_R = 30;
 
   // ---------- coordinate scaling ----------
+  function fitCanvas() {
+    // the stage is the touch/trackpad area; the 16:9 picture is fitted inside it (letterbox on tall phones)
+    var r = stage.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    var w = Math.min(r.width, r.height * 16 / 9);
+    var h = w * 9 / 16;
+    desk.style.width = Math.floor(w) + 'px';
+    desk.style.height = Math.floor(h) + 'px';
+  }
   function cssWidth() {
     var w = desk.getBoundingClientRect().width;
     return w > 0 ? w : 960;
@@ -331,12 +342,13 @@
     if (done) glide = null;
   }
 
-  // ---------- pad events ----------
+  // ---------- stage events (desktop and trackpad are the same area) ----------
   function padPos(e) { return { x: e.clientX, y: e.clientY }; }
 
-  pad.addEventListener('pointerdown', function (e) {
+  stage.addEventListener('pointerdown', function (e) {
     e.preventDefault();
-    if (pad.setPointerCapture) { try { pad.setPointerCapture(e.pointerId); } catch (err) {} }
+    if (stageHint) stageHint.classList.add('gone');
+    if (stage.setPointerCapture) { try { stage.setPointerCapture(e.pointerId); } catch (err) {} }
     glide = null;                    // any new touch cancels the glide
     mode = 'drag';
     var pt = padPos(e);
@@ -345,7 +357,7 @@
     press = { x: pt.x, y: pt.y, t: prevT, id: e.pointerId };
   }, { passive: false });
 
-  pad.addEventListener('pointermove', function (e) {
+  stage.addEventListener('pointermove', function (e) {
     if (mode !== 'drag') return;
     e.preventDefault();
     var now = performance.now();
@@ -371,8 +383,8 @@
     if (isTap) { doClick(); return; }
     if (!cancelled) startGlide(now);
   }
-  pad.addEventListener('pointerup', function (e) { e.preventDefault(); endPress(e, false); }, { passive: false });
-  pad.addEventListener('pointercancel', function (e) { endPress(e, true); }, { passive: false });
+  stage.addEventListener('pointerup', function (e) { e.preventDefault(); endPress(e, false); }, { passive: false });
+  stage.addEventListener('pointercancel', function (e) { endPress(e, true); }, { passive: false });
 
   // ---------- clicks & drill ----------
   function doClick() {
@@ -716,7 +728,7 @@
   });
 
   // count swipes during drill on pointerdown
-  pad.addEventListener('pointerdown', function () {
+  stage.addEventListener('pointerdown', function () {
     if (drill && !drill.done && drill.target) drill.swipesThis++;
   });
 
@@ -738,6 +750,10 @@
   if (!readURL()) resetP(null);
   syncUI();
   pushURL();
+  fitCanvas();
+  if (window.ResizeObserver) { new ResizeObserver(fitCanvas).observe(stage); }
+  window.addEventListener('resize', fitCanvas);
+  window.addEventListener('orientationchange', function () { setTimeout(fitCanvas, 200); });
   requestAnimationFrame(frame);
 
   // expose for automated tests

@@ -24,8 +24,10 @@ so a shared link reproduces exact parameters.
 
 - A simulated 1920×1080 remote desktop with a pointer, a motion trail and a target drill
   (8 targets; measures median/mean time, swipes per target, misses).
-- A trackpad area: drag with a mouse or swipe with a finger; lift to trigger the glide.
-  Tap the trackpad (or press Space) to click at the pointer. `R` resets the pointer.
+- The screen **is** the trackpad: drag with a mouse or swipe with a finger anywhere on the remote
+  screen area; lift to trigger the glide. Tap there (or press Space) to click at the pointer.
+  `R` resets the pointer. On phones the stage is taller than the 16:9 picture (letterboxed) so there
+  is thumb room around the screen; instructions are shown as an overlay until the first touch.
 - **Glide models**
   - `quad` — the RustDesk PR #17207 model: on lift, `D = clamp(v − glideFloor, 0, glideCap) × T / glideDivisor`
     CSS px, `T = glideStrength × 10 ms`, progress `1 − (1 − t/T)²` (constant deceleration, ease-out quad).
