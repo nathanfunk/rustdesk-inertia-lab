@@ -38,6 +38,12 @@ so a shared link reproduces exact parameters.
     shrinks when a full pass finds nothing better). If the best result sits at the **top of the glide
     range**, the search doubles the range (τ up to 3200 ms, twice) and keeps going rather than stopping
     at the ceiling.
+  - **Add-on probes** — after the two glide-shape phases the search tests five extra mechanisms one at a
+    time on top of the best setting (1 round each): slow-speed precision gain (libinput-style deceleration
+    below 300 px/s), flick velocity tracker (last 80 ms), 1€-style adaptive smoothing (Casiez et al. 2012),
+    glide floor 250 px/s, pointer speed ×1.25. Sources: libinput pointer acceleration docs
+    (https://wayland.freedesktop.org/libinput/doc/latest/pointer-acceleration.html), 1€ filter
+    (https://gery.casiez.net/publications/CHI2012-casiez.pdf).
   - **Always tells you first**: before every round a card over the screen names the exact setting
     (e.g. `exp τ 149 ms · no accel`), whether it's your baseline or "testing a longer glide / more
     acceleration than the best so far (…)", and waits for **Start round**. **Stop autotune** ends the
