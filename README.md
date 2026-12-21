@@ -38,12 +38,17 @@ so a shared link reproduces exact parameters.
     shrinks when a full pass finds nothing better). If the best result sits at the **top of the glide
     range**, the search doubles the range (τ up to 3200 ms, twice) and keeps going rather than stopping
     at the ceiling.
-  - **Add-on probes** — after the two glide-shape phases the search tests five extra mechanisms one at a
-    time on top of the best setting (1 round each): slow-speed precision gain (libinput-style deceleration
-    below 300 px/s), flick velocity tracker (last 80 ms), 1€-style adaptive smoothing (Casiez et al. 2012),
-    glide floor 250 px/s, pointer speed ×1.25. Sources: libinput pointer acceleration docs
-    (https://wayland.freedesktop.org/libinput/doc/latest/pointer-acceleration.html), 1€ filter
-    (https://gery.casiez.net/publications/CHI2012-casiez.pdf).
+  - **Add-on probes** — after the two glide-shape phases the search tests five boundary knobs of the
+    winning shape one at a time on top of the best setting (1 round each): **linear accel ramp**
+    (libinput's linear profile instead of the smoothstep ramp: `ac=1`), **glide cap 3000 px/s** (was 1500,
+    so the hardest flicks can glide further), **pause tolerance 90 ms** (was 55, still starts a glide when
+    the lift comes a little after the movement), **accel starts at 90 px/s** (was 180), **glide floor
+    450 px/s** (was 650, more gentle swipes glide). A probe is skipped when it is a no-op for the base.
+    (Batch 1 mechanisms — slow-speed precision gain, flick velocity tracker 80 ms, 1€ adaptive smoothing,
+    pointer speed ×1.25 — were probed in the field and all lost or tied, so they are off by default; the
+    params `pr/pg/pw`, `vw`, `eu/ef/eb` remain. Sources: libinput pointer acceleration docs
+    https://wayland.freedesktop.org/libinput/doc/latest/pointer-acceleration.html; 1€ filter
+    https://gery.casiez.net/publications/CHI2012-casiez.pdf.)
   - **Always tells you first**: before every round a card over the screen names the exact setting
     (e.g. `exp τ 149 ms · no accel`), whether it's your baseline or "testing a longer glide / more
     acceleration than the best so far (…)", and waits for **Start round**. **Stop autotune** ends the

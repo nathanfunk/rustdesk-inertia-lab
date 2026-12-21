@@ -272,7 +272,7 @@
   var RW = 1920, RH = 1080;
   var DEF = {
     model: 'quad', speed: 1,
-    accel: 1, accelStrength: 50,
+    accel: 1, accelStrength: 50, accelCurve: 0,
     glide: 1, glideStrength: 50,
     glideFloor: 650, glideCap: 1500, glideDivisor: 2500, staleMs: 55,
     accelFloor: 180, accelRange: 900, accelMax: 2.3,
@@ -283,14 +283,14 @@
     euro: 0, euroFc: 3, euroBeta: 0.02
   };
   var FIELDS = [
-    'model', 'speed', 'accel', 'accelStrength', 'glide', 'glideStrength',
+    'model', 'speed', 'accel', 'accelStrength', 'accelCurve', 'glide', 'glideStrength',
     'glideFloor', 'glideCap', 'glideDivisor', 'staleMs',
     'accelFloor', 'accelRange', 'accelMax', 'attackMs', 'releaseMs',
     'speedCap', 'pauseMs', 'tauMs', 'expMin',
     'prec', 'precGain', 'precRamp', 'velWindow', 'euro', 'euroFc', 'euroBeta'
   ];
   var KEYS = {
-    model: 'model', speed: 'spd', accel: 'acc', accelStrength: 'as', glide: 'gl',
+    model: 'model', speed: 'spd', accel: 'acc', accelStrength: 'as', accelCurve: 'ac', glide: 'gl',
     glideStrength: 'gs', glideFloor: 'gf', glideCap: 'gc', glideDivisor: 'gd',
     staleMs: 'sm', accelFloor: 'af', accelRange: 'ar', accelMax: 'ax',
     attackMs: 'at', releaseMs: 'rl', speedCap: 'sc', pauseMs: 'pm',
@@ -379,7 +379,7 @@
     var g = 1;
     if (P.accel) {
       var f = clamp((v - P.accelFloor) / Math.max(1, P.accelRange), 0, 1);
-      var sm = f * f * (3 - 2 * f);
+      var sm = P.accelCurve ? f : f * f * (3 - 2 * f);
       g = 1 + sm * P.accelMax * (P.accelStrength / 100);
     }
     if (P.prec) {
@@ -780,12 +780,14 @@
   var AUTO_KEY = 'rd_pointer_inertia_autotune_v1';
   var lastAutoSummary = null;    // compact text from the last completed autotune
   var AUTO_PHASE_BUDGET = 6;     // settings evaluated per shape phase (baseline counts as 1)
+  // Add-on probe batch 2: boundary knobs of the winning glide+accel shape. Batch 1 (precision gain,
+  // velocity tracker, 1e smoothing, speed x1.25, floor 250) all lost, so it was retired.
   var AUTO_FEATURES = [
-    { id: 'prec',  label: 'slow-speed precision ×0.5 (<300 px/s)', apply: function (p) { p.prec = 1; p.precGain = 50; p.precRamp = 300; return true; } },
-    { id: 'velwin', label: 'flick velocity tracker (80 ms)', apply: function (p) { p.velWindow = 80; return true; } },
-    { id: 'smooth', label: '1€ adaptive smoothing (3 Hz, β 0.02)', apply: function (p) { p.euro = 1; p.euroFc = 3; p.euroBeta = 0.02; return true; } },
-    { id: 'floor', label: 'glide floor 250 px/s', apply: function (p) { if (p.glideFloor >= 250) return false; p.glideFloor = 250; return true; } },
-    { id: 'speed', label: 'pointer speed ×1.25', apply: function (p) { p.speed = Math.round(Math.min(3, p.speed * 1.25) * 100) / 100; return true; } }
+    { id: 'acurve', label: 'linear accel ramp (libinput-style)', apply: function (p) { if (!p.accel || p.accelCurve) return false; p.accelCurve = 1; return true; } },
+    { id: 'cap',    label: 'glide cap 3000 px/s', apply: function (p) { if (p.glideCap >= 3000) return false; p.glideCap = 3000; return true; } },
+    { id: 'stale',  label: 'pause tolerance 90 ms', apply: function (p) { if (p.staleMs >= 90) return false; p.staleMs = 90; return true; } },
+    { id: 'afloor', label: 'accel starts at 90 px/s', apply: function (p) { if (!p.accel || p.accelFloor <= 90) return false; p.accelFloor = 90; return true; } },
+    { id: 'gfloor', label: 'glide floor 450 px/s', apply: function (p) { if (p.glideFloor <= 450) return false; p.glideFloor = 450; return true; } }
   ];
 
   function autoFamilyBase(model) {
@@ -1444,6 +1446,7 @@
       ', accelMax=' + P.accelMax + ', attackMs=' + P.attackMs + ', releaseMs=' + P.releaseMs +
       ', speedCap=' + P.speedCap + ', pauseMs=' + P.pauseMs + ', tauMs=' + P.tauMs + ', expMin=' + P.expMin +
       ', prec=' + P.prec + '/' + P.precGain + '@' + P.precRamp +
+      ', accelCurve=' + P.accelCurve +
       ', velWindow=' + P.velWindow + ', euro=' + P.euro + '/' + P.euroFc + '/' + P.euroBeta;
   }
   function copyText(t, btn) {
