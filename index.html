@@ -872,6 +872,10 @@
       lines.push('baseline: ' + base.label + ' — score ' + base.score.toFixed(2) +
         ' · ' + (isFinite(base.stats.throughput) ? base.stats.throughput.toFixed(1) + ' bits/s' : '—'));
     }
+    if (evals.length > 1 && best.score > 0) {
+      var gap = (best.score - evals[1].score) / best.score * 100;
+      if (gap < 5) lines.push('note: top 2 within ' + Math.max(1, Math.round(gap)) + '% — essentially a tie (run-to-run noise)');
+    }
     lines.push('tried ' + auto.evals.length + ' settings × ' + auto.rounds + (auto.rounds === 1 ? ' round' : ' rounds') + ' × ' + auto.cfg.perRun + ' targets (' +
       auto.cfg.size + ' px targets, ' + auto.cfg.spacing + ' distances)');
     lines.push('ranking (score = bits/s adjusted for misses & overshoot):');
@@ -885,6 +889,11 @@
     auto.active = false;
     auto.roundActive = false;
     updateAutoButton();
+    // apply the actual top-ranked setting (the search only "accepts" gains above a noise threshold,
+    // so auto.best can be behind the final ranking)
+    if (auto.evals.length) {
+      auto.best = auto.evals.slice().sort(function (a, b) { return b.score - a.score; })[0];
+    }
     if (auto.best) { resetP(Object.assign({}, auto.best.P)); pushURL(); syncUI(); }
     auto.summaryText = autoSummaryText();
     lastAutoSummary = auto.summaryText;
@@ -905,7 +914,7 @@
   }
   function stopAutotune() {
     if (!auto) { overlayHide(); return; }
-    var best = auto.best;
+    var best = auto.evals.length ? auto.evals.slice().sort(function (a, b) { return b.score - a.score; })[0] : null;
     auto = null;
     if (best) { resetP(Object.assign({}, best.P)); pushURL(); syncUI(); }
     overlayHide();
