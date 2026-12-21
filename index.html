@@ -774,12 +774,13 @@
     return true;
   }
   // score: throughput in bits/s, penalised for misses and overshoots
+  function overshootPct(s) { return s.hits ? Math.round(s.overshoot / s.hits * 100) : 0; }
   function autoScore(s) {
     if (!isFinite(s.throughput)) return 0;
     var clicks = s.hits + s.misses;
     var pass = clicks ? s.hits / clicks : 1;
     var over = s.hits ? s.overshoot / s.hits : 0;
-    return s.throughput * pass * (1 - 0.15 * Math.min(1, over));
+    return s.throughput * pass * (1 - 0.35 * Math.min(1, over));
   }
   function autoSeen(u) {
     for (var i = 0; i < auto.evals.length; i++) {
@@ -820,7 +821,8 @@
       var e = s[i];
       out += (i === 0 ? '★ ' : '') + esc(e.label) + ' — score ' + e.score.toFixed(2) +
         (isFinite(e.stats.throughput) ? ' · ' + e.stats.throughput.toFixed(1) + ' bits/s' : '') +
-        (isFinite(e.stats.medianTime) ? ' · ' + e.stats.medianTime.toFixed(2) + ' s' : '') + '<br>';
+        (isFinite(e.stats.medianTime) ? ' · ' + e.stats.medianTime.toFixed(2) + ' s' : '') +
+        (overshootPct(e.stats) ? ' · os ' + overshootPct(e.stats) + '%' : '') + '<br>';
     }
     return out;
   }
@@ -930,7 +932,8 @@
       auto.cfg.size + ' px targets, ' + auto.cfg.spacing + ' distances)');
     lines.push('ranking (score = bits/s adjusted for misses & overshoot):');
     for (var i = 0; i < Math.min(5, evals.length); i++) {
-      lines.push(' ' + (i + 1) + '. ' + evals[i].label + ' — ' + evals[i].score.toFixed(2) + ' (' + evals[i].stats.throughput.toFixed(1) + ' bits/s)');
+      var oo = overshootPct(evals[i].stats);
+      lines.push(' ' + (i + 1) + '. ' + evals[i].label + ' — ' + evals[i].score.toFixed(2) + ' (' + evals[i].stats.throughput.toFixed(1) + ' bits/s' + (oo ? ', overshoot ' + oo + '%' : '') + ')');
     }
     lines.push('link: ' + location.href);
     return lines.join('\n');

@@ -40,8 +40,10 @@ so a shared link reproduces exact parameters.
     (e.g. `exp τ 149 ms · no accel`), whether it's your baseline or "testing a longer glide / more
     acceleration than the best so far (…)", and waits for **Start round**. **Stop autotune** ends the
     search early and applies the best result so far.
-  - **Score** = throughput (bits/s = mean ID / median time, ID = log2(D/W + 1)) reduced by misses and
-    overshoots. Live metrics per round also include median time, misses/100, overshoot, path efficiency
+  - **Score** = throughput (bits/s = mean ID / median time, ID = log2(D/W + 1)) × hit rate ×
+    (1 − 0.35 × overshoot rate). Overshoot is penalised because a pointer that sails past the target and
+    comes back is the main "feels wrong" symptom of too much glide; ranking lines show overshoot % when non-zero.
+    Live metrics per round also include median time, misses/100, overshoot, path efficiency
     (distance travelled ÷ straight-line distance) and swipes per target.
   - **Finish**: best settings are applied to the pointer; a card lists every setting tried, ranked.
     **Copy summary** produces a Discord-sized text block (~800 chars): best line, baseline line,
