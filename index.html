@@ -852,7 +852,7 @@
       lines.push('baseline: ' + base.label + ' — score ' + base.score.toFixed(2) +
         ' · ' + (isFinite(base.stats.throughput) ? base.stats.throughput.toFixed(1) + ' bits/s' : '—'));
     }
-    lines.push('tried ' + auto.evals.length + ' settings × ' + auto.rounds + ' rounds × ' + auto.cfg.perRun + ' targets (' +
+    lines.push('tried ' + auto.evals.length + ' settings × ' + auto.rounds + (auto.rounds === 1 ? ' round' : ' rounds') + ' × ' + auto.cfg.perRun + ' targets (' +
       auto.cfg.size + ' px targets, ' + auto.cfg.spacing + ' distances)');
     lines.push('ranking (score = bits/s adjusted for misses & overshoot):');
     for (var i = 0; i < Math.min(5, evals.length); i++) {
