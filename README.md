@@ -49,6 +49,14 @@ so a shared link reproduces exact parameters.
     params `pr/pg/pw`, `vw`, `eu/ef/eb` remain. Sources: libinput pointer acceleration docs
     https://wayland.freedesktop.org/libinput/doc/latest/pointer-acceleration.html; 1€ filter
     https://gery.casiez.net/publications/CHI2012-casiez.pdf.)
+  - **Rematch (noise check)** — on the *Autotune complete* card, **Rematch — A/B test** compares two
+    settings head to head: pick A and B (best, runner-up, baseline, PR #17207 defaults, current) and 4–10
+    rounds per setting (default 8 = 64 targets each). Rounds alternate A, B, A, B… in one session so
+    warm-up and drift hit both equally, each still announced on a card. The result gives the mean
+    per-round score for both, the paired difference with a **95 % confidence interval**, rounds won
+    (A/B), a sign-test p-value, and a verdict — *outside the noise* (CI excludes 0), *no difference*
+    (CI inside ±5 %), or *inconclusive*. Copyable like the summary. Rule of thumb: 8 rounds each can
+    resolve a ~15 % difference; a single autotune eval (16 targets) cannot (its own SE is ~10–12 %).
   - **Always tells you first**: before every round a card over the screen names the exact setting
     (e.g. `exp τ 149 ms · no accel`), whether it's your baseline or "testing a longer glide / more
     acceleration than the best so far (…)", and waits for **Start round**. **Stop autotune** ends the

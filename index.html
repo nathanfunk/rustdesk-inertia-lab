@@ -614,7 +614,10 @@
     run.done = true; run.target = null; run.ghost = null;
     drill.index++;
     drill.done = true;
-    if (auto && auto.roundActive) {
+    if (rematch && rematch.roundActive) {
+      rematch.roundActive = false;
+      rematchRoundDone();
+    } else if (auto && auto.roundActive) {
       auto.roundActive = false;
       autoRoundDone();
     }
@@ -656,8 +659,13 @@
     var el = document.getElementById('drillProg');
     if (!run || run.done || !drill || drill.done) { el.style.display = 'none'; return; }
     el.style.display = 'flex';
-    var txt = (auto && auto.active && auto.cur ? 'Setting ' + (auto.evals.length + 1) + ' · round ' + (auto.cur.results.length + 1) + '/' + auto.cur.target + ' · ' : '') +
-      'Target ' + Math.min(run.hits + 1, run.targets) + ' of ' + run.targets;
+    var prefix = '';
+    if (rematch && rematch.active && rematch.roundActive) {
+      prefix = 'Rematch ' + (rematch.round + 1) + '/' + rematch.seq.length + ' · ' + rematch.seq[rematch.round] + ' · ';
+    } else if (auto && auto.active && auto.cur) {
+      prefix = 'Setting ' + (auto.evals.length + 1) + ' · round ' + (auto.cur.results.length + 1) + '/' + auto.cur.target + ' · ';
+    }
+    var txt = prefix + 'Target ' + Math.min(run.hits + 1, run.targets) + ' of ' + run.targets;
     document.getElementById('drillProgText').textContent = txt;
     var pct = Math.round(run.hits / run.targets * 100);
     document.getElementById('drillProgBar').style.setProperty('--w', pct + '%');
@@ -1086,7 +1094,8 @@
     }
     html += '<br><small>Best settings are applied. Copy summary to share (short enough for Discord).</small>';
     overlayShow('Autotune complete', html, {
-      primary: ['Copy summary', function (ev) { copyText(lastAutoSummary, ev.target); }]
+      primary: ['Copy summary', function (ev) { copyText(lastAutoSummary, ev.target); }],
+      alt: ['Rematch — A/B test', showRematchSetup]
     });
   }
   function stopAutotune() {
@@ -1097,8 +1106,220 @@
     overlayHide();
     updateAutoButton();
   }
+  // ---------- rematch: paired A/B test with a noise check ----------
+  var REMATCH_KEY = 'rd_pointer_inertia_rematch_v1';
+  var lastRematchText = null;
+  var rematch = null;     // { active, roundActive, A, B, roundsPer, seq, round, results:{A,B}, cfg, done }
+
+  function rematchCandidates() {
+    var out = [], seenSig = {};
+    function add(tag, label, p) {
+      var ks = ['model', 'tauMs', 'glideStrength', 'accelStrength', 'accel', 'accelCurve', 'glideFloor', 'glideCap',
+        'glideDivisor', 'staleMs', 'accelFloor', 'accelRange', 'accelMax', 'speed', 'glide', 'prec', 'velWindow', 'euro'], s = '';
+      for (var q = 0; q < ks.length; q++) s += p[ks[q]] + ',';
+      if (seenSig[s]) return;
+      seenSig[s] = 1;
+      out.push({ sig: tag + ':' + s, label: label, P: p });
+    }
+    if (auto && auto.evals.length) {
+      var ranked = auto.evals.slice().sort(function (a, b) { return b.score - a.score; });
+      add('best', '★ Best — ' + ranked[0].label, Object.assign({}, ranked[0].P));
+      for (var i = 1; i < ranked.length; i++) {
+        if (ranked[i].feature) continue;              // add-on probes are not candidate settings
+        add('eval' + i, 'Runner-up — ' + ranked[i].label, Object.assign({}, ranked[i].P));
+        break;
+      }
+      add('base', 'Baseline — ' + auto.evals[0].label, Object.assign({}, auto.evals[0].P));
+    }
+    var pr = Object.assign({}, DEF, PRESETS[2].v);
+    add('pr', 'PR #17207 — as proposed (defaults)', pr);
+    add('cur', 'Current settings — ' + cfgLabel(P), Object.assign({}, P));
+    return out;
+  }
+  function showRematchSetup() {
+    var cands = rematchCandidates();
+    if (cands.length < 2) { overlayShow('Rematch', 'Run an autotune first — a rematch needs two settings to compare.', {}); return; }
+    function opts(sel) {
+      var h = '';
+      for (var i = 0; i < cands.length; i++) {
+        h += '<option value="' + i + '"' + (i === sel ? ' selected' : '') + '>' + esc(cands[i].label) + '</option>';
+      }
+      return h;
+    }
+    var perRun = (auto && auto.cfg) ? auto.cfg.perRun : drillCfg().perRun;
+    var body = '<b>Pick the two settings to compare</b><br>' +
+      'A: <select id="rmA" class="btn">' + opts(0) + '</select><br>' +
+      'B: <select id="rmB" class="btn">' + opts(Math.min(1, cands.length - 1)) + '</select><br><br>' +
+      'Rounds per setting: <select id="rmRounds" class="btn">' +
+      [4, 6, 8, 10].map(function (n) {
+        return '<option value="' + n + '"' + (n === 8 ? ' selected' : '') + '>' + n + ' (' + (n * perRun) + ' targets)</option>';
+      }).join('') + '</select><br>' +
+      '<span style="color:#9fb3c8">Rounds alternate A, B, A, B… in one session, so drift and warm-up hit both equally. ' +
+      'The verdict compares per-round scores with a 95 % confidence interval and a sign test — 8 rounds (64 targets) each can call a ~15 % difference, fewer usually cannot.</span>';
+    overlayShow('Rematch — A/B with a noise check', body, {
+      primary: ['Start rematch', function () { rematchBegin(); }],
+      close: true
+    });
+  }
+  function rematchBegin() {
+    var cands = rematchCandidates();
+    var A = cands[Number(document.getElementById('rmA').value) || 0];
+    var B = cands[Number(document.getElementById('rmB').value) || 0];
+    var roundsPer = Number(document.getElementById('rmRounds').value) || 8;
+    if (!A || !B || A.sig === B.sig) { overlayHide(); return; }
+    var seq = [];
+    for (var i = 0; i < roundsPer; i++) { seq.push('A'); seq.push('B'); }
+    rematch = {
+      active: true, roundActive: false, A: A, B: B, roundsPer: roundsPer,
+      seq: seq, round: 0, results: { A: [], B: [] },
+      cfg: (auto && auto.cfg) ? auto.cfg : drillCfg(), done: false
+    };
+    showRematchCard();
+  }
+  function rmtSideStats(recs) {
+    if (!recs.length) return null;
+    var per = [];
+    for (var i = 0; i < recs.length; i++) per.push(autoScore(statsOf(recs[i])));
+    var s = combinedStats(recs);
+    return { n: recs.length, stats: s, score: autoScore(s), meanRound: mean(per) };
+  }
+  function showRematchCard() {
+    var side = rematch.seq[rematch.round];
+    var pick = rematch[side];
+    var sa = rmtSideStats(rematch.results.A), sb = rmtSideStats(rematch.results.B);
+    var body = '<b>' + esc(pick.label) + '</b><br>' +
+      '<span style="color:#9fb3c8">Rematch round ' + (rematch.round + 1) + ' of ' + rematch.seq.length + ' — setting ' + side + '</span><br><br>' +
+      'A: ' + esc(rematch.A.label) + (sa ? ' — ' + sa.n + ' rounds, mean score ' + sa.meanRound.toFixed(2) : '') + '<br>' +
+      'B: ' + esc(rematch.B.label) + (sb ? ' — ' + sb.n + ' rounds, mean score ' + sb.meanRound.toFixed(2) : '') +
+      '<br><br>Next: ' + rematch.cfg.perRun + ' targets (' + rematch.cfg.size + ' px, ' + rematch.cfg.spacing + ' distances).';
+    overlayShow('Rematch · round ' + (rematch.round + 1) + ' of ' + rematch.seq.length + ' · ' + side, body, {
+      primary: ['Start round', rematchStartRound],
+      alt: ['Stop rematch', stopRematch],
+      close: false
+    });
+  }
+  function rematchStartRound() {
+    overlayHide();
+    var side = rematch.seq[rematch.round];
+    var pick = rematch[side];
+    resetP(Object.assign({}, pick.P));
+    pushURL(); syncUI();
+    drill = { cfg: rematch.cfg, index: 0, runs: [], done: false };
+    document.getElementById('reportBox').style.display = 'none';
+    rematch.roundActive = true;
+    startRun(null, pick.label);
+    updateResults();
+  }
+  function rematchRoundDone() {
+    run = null;
+    var side = rematch.seq[rematch.round];
+    var rec = drill.runs[drill.runs.length - 1];
+    rematch.results[side].push(rec);
+    rematch.round++;
+    if (rematch.round >= rematch.seq.length) { finishRematch(); return; }
+    showRematchCard();
+  }
+  function binomTwoSided(k, a) {
+    // sign test: P(|wins − k/2| ≥ |a − k/2|) under a fair coin
+    var m = Math.min(a, k - a), sum = 0, c = 1;
+    for (var i = 0; i <= m; i++) {
+      c = 1;
+      for (var j = 0; j < i; j++) c = c * (k - j) / (j + 1);
+      sum += c;
+    }
+    return Math.min(1, 2 * sum / Math.pow(2, k));
+  }
+  function rematchAnalysis() {
+    var A = rematch.results.A, B = rematch.results.B;
+    var k = Math.min(A.length, B.length), rel = [], winsA = 0, winsB = 0;
+    for (var i = 0; i < k; i++) {
+      var sa = autoScore(statsOf(A[i])), sb = autoScore(statsOf(B[i]));
+      rel.push(sa + sb > 0 ? (sa - sb) / ((sa + sb) / 2) * 100 : 0);
+      if (sa > sb) winsA++; else if (sb > sa) winsB++;
+    }
+    var n = k, mr = n ? mean(rel) : 0, sd = 0;
+    if (n > 1) {
+      var v = 0;
+      for (var j = 0; j < n; j++) v += Math.pow(rel[j] - mr, 2);
+      sd = Math.sqrt(v / (n - 1));
+    }
+    var se = n > 1 ? sd / Math.sqrt(n) : NaN;
+    var tc = [0, 12.71, 4.30, 3.18, 2.78, 2.57, 2.45, 2.37, 2.31, 2.26, 2.23, 2.20, 2.18, 2.16, 2.15, 2.13, 2.12, 2.11, 2.10, 2.09];
+    var t = tc[Math.max(1, Math.min(19, n - 1))];
+    var ci = n > 1 ? t * se : NaN;
+    return {
+      k: n, nA: A.length, nB: B.length, rel: mr, se: se, ci: ci, lo: mr - ci, hi: mr + ci,
+      winsA: winsA, winsB: winsB, p: n >= 1 ? binomTwoSided(n, winsA) : 1,
+      sig: n > 1 && (mr - ci > 0 || mr + ci < 0)
+    };
+  }
+  function rematchVerdict(a) {
+    if (a.k < 2) return 'Not enough rounds — nothing to compare yet.';
+    if (a.k < 4) return 'Only ' + a.k + ' paired rounds — too few for a verdict (need at least 4; 8 is better).';
+    var ci = (a.lo >= 0 ? '+' : '') + a.lo.toFixed(1) + '% to ' + (a.hi >= 0 ? '+' : '') + a.hi.toFixed(1) + '%';
+    if (a.sig) return 'A is ahead by ' + Math.abs(a.rel).toFixed(1) + '% (95% CI ' + ci + ') — outside the noise.';
+    if (a.lo > -5 && a.hi < 5) return 'No difference (' + a.rel.toFixed(1) + '%, 95% CI ' + ci + ') — the two settings are equivalent within noise.';
+    return 'Inconclusive: ' + a.rel.toFixed(1) + '% (95% CI ' + ci + ') — the CI still includes 0, so this is within noise. More rounds would settle it.';
+  }
+  function rematchTextFor(a) {
+    var sa = rmtSideStats(rematch.results.A), sb = rmtSideStats(rematch.results.B);
+    function sideLine(tag, pick, st) {
+      if (!st) return tag + ': ' + pick.label + ' — no completed rounds';
+      return tag + ': ' + pick.label + ' — mean round score ' + st.meanRound.toFixed(2) +
+        ' · ' + (isFinite(st.stats.throughput) ? st.stats.throughput.toFixed(1) + ' bits/s' : '—') +
+        ' · median ' + (isFinite(st.stats.medianTime) ? st.stats.medianTime.toFixed(2) + ' s' : '—') +
+        ' · overshoot ' + overshootPct(st.stats) + '% · ' + st.n + ' rounds (' + st.stats.hits + ' targets)';
+    }
+    var lines = ['RustDesk pointer inertia lab — rematch (A/B, paired rounds)'];
+    lines.push(sideLine('A', rematch.A, sa));
+    lines.push(sideLine('B', rematch.B, sb));
+    if (a.k >= 2) {
+      lines.push('A − B: ' + (a.rel >= 0 ? '+' : '') + a.rel.toFixed(1) + '% · 95% CI ' +
+        (a.lo >= 0 ? '+' : '') + a.lo.toFixed(1) + '% to ' + (a.hi >= 0 ? '+' : '') + a.hi.toFixed(1) + '%' +
+        ' · rounds won A ' + a.winsA + ' / B ' + a.winsB + ' (sign test p ' + a.p.toFixed(2) + ')');
+    }
+    lines.push('verdict: ' + rematchVerdict(a));
+    lines.push(a.k + ' paired rounds × ' + rematch.cfg.perRun + ' targets (' + rematch.cfg.size + ' px, ' + rematch.cfg.spacing + ' distances)');
+    lines.push('link (A): ' + location.href);
+    return lines.join('\n');
+  }
+  function finishRematch() {
+    rematch.active = false; rematch.roundActive = false; rematch.done = true;
+    var a = rematchAnalysis();
+    var sa = rmtSideStats(rematch.results.A), sb = rmtSideStats(rematch.results.B);
+    resetP(Object.assign({}, rematch.A.P)); pushURL(); syncUI();     // leave the page on A
+    lastRematchText = rematchTextFor(a);
+    try { localStorage.setItem(REMATCH_KEY, JSON.stringify({ text: lastRematchText, ts: Date.now() })); } catch (e) {}
+    var statsLine = a.k >= 2
+      ? 'A − B: ' + (a.rel >= 0 ? '+' : '') + a.rel.toFixed(1) + '% · 95% CI ' +
+        (a.lo >= 0 ? '+' : '') + a.lo.toFixed(1) + '% to ' + (a.hi >= 0 ? '+' : '') + a.hi.toFixed(1) + '%' +
+        ' · rounds won A ' + a.winsA + ' / B ' + a.winsB + ' (sign test p ' + a.p.toFixed(2) + ')'
+      : 'not enough complete pairs yet';
+    var html = '<b>A: ' + esc(rematch.A.label) + '</b>' + (sa ? ' — mean round score ' + sa.meanRound.toFixed(2) + ' · ' + sa.n + ' rounds' : '') +
+      '<br><b>B: ' + esc(rematch.B.label) + '</b>' + (sb ? ' — mean round score ' + sb.meanRound.toFixed(2) + ' · ' + sb.n + ' rounds' : '') +
+      '<br><br>' + statsLine + '<br><br><b>' + esc(rematchVerdict(a)) + '</b>' +
+      (a.nA !== a.nB || a.k < rematch.roundsPer ? '<br><small>Stopped at ' + a.k + ' paired rounds of ' + rematch.roundsPer + '.</small>' : '');
+    overlayShow('Rematch result', html, {
+      primary: ['Copy result', function (ev) { copyText(lastRematchText, ev.target); }],
+      alt: ['Rematch again', showRematchSetup],
+      closeLabel: 'Close'
+    });
+    updateResults();
+  }
+  function stopRematch() {
+    if (!rematch) { overlayHide(); return; }
+    if (!rematch.results.A.length && !rematch.results.B.length) { rematch = null; overlayHide(); return; }
+    finishRematch();
+  }
+  function loadRematch() {
+    try {
+      var o = JSON.parse(localStorage.getItem(REMATCH_KEY) || 'null');
+      if (o && o.text) lastRematchText = o.text;
+    } catch (e) {}
+  }
   function startAutotune() {
     if (drill) { drill = null; run = null; }
+    rematch = null;
     overlayHide();
     if (P.model === 'off') { resetP(Object.assign({}, DEF, { model: 'exp', tauMs: 99.5, expMin: 20, accel: 0, glide: 1, glideFloor: 0 })); }
     if (!P.glide) P.glide = 1;
@@ -1551,6 +1772,7 @@
   // ---------- boot ----------
   loadScores();
   loadAuto();
+  loadRematch();
   buildDrillUI();
   buildControls();
   buildPresets();
@@ -1577,6 +1799,10 @@
     doClick: doClick,
     startAutotune: startAutotune, stopAutotune: stopAutotune,
     autoStartRound: autoStartRound, compactSummaryText: compactSummaryText,
+    get rematch() { return rematch; },
+    rematchCandidates: rematchCandidates, rematchAnalysis: rematchAnalysis,
+    showRematchSetup: showRematchSetup, rematchStartRound: rematchStartRound,
+    get lastRematchText() { return lastRematchText; },
     place: function (x, y) { pointer.x = x; pointer.y = y; },
     gainFor: gainFor,
     paramsLine: paramsLine
