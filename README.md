@@ -26,8 +26,10 @@ so a shared link reproduces exact parameters.
 - **Autotune — the interactive game that finds your best settings.** It runs a Fitts-style "next-up"
   target drill: the active target is a solid ring, the *next* target is a dashed ghost (no reaction-time
   hunt — click the solid one and the ghost becomes active; the ring brightens with a halo when the pointer
-  is inside it). Targets: 32/64/128 px remote, distance bands near/mixed/far, 8/12/16 targets per round,
-  1–3 rounds per setting.
+  is inside it). A countdown number — targets left to click — is shown on the active target and its ghost
+  (inside the ring when the ring is large enough, otherwise just above it at a fixed readable CSS size);
+  when the active target is the last one there is **no ghost**. Targets: 32/64/128 px remote, distance bands
+  near/mixed/far, 8/12/16 targets per round, 1–3 rounds per setting.
   - **Adaptive search**: a compass/pattern search over *glide time* (log-scaled: exp τ 40–400 ms or quad
     T 100–800 ms) and *acceleration strength* (0–100 %, 0 = off), starting from your current settings as
     the baseline. One run searches **both glide shapes automatically** (the starting family's phase first,
@@ -57,6 +59,10 @@ so a shared link reproduces exact parameters.
   screen area; lift to trigger the glide. Tap there (or press Space) to click at the pointer.
   `R` resets the pointer. On phones the stage is taller than the 16:9 picture (letterboxed) so there
   is thumb room around the screen; instructions are shown as an overlay until the first touch.
+  iOS long-press text selection is suppressed on the stage (`user-select: none` / `touch-callout: none`
+  page-wide, plus a single-touch `touchstart` preventDefault on the stage and no-op `touchend`/`click`
+  handling; overlay buttons and text fields are excluded so they still work) so the magnifier/loupe
+  doesn't pop up over the pointer during a drag.
 - **Glide models**
   - `quad` — the RustDesk PR #17207 model: on lift, `D = clamp(v − glideFloor, 0, glideCap) × T / glideDivisor`
     CSS px, `T = glideStrength × 10 ms`, progress `1 − (1 − t/T)²` (constant deceleration, ease-out quad).

@@ -7,7 +7,9 @@
 <style>
   :root { color-scheme: dark; --bg:#0e1116; --panel:#161b23; --panel2:#1d2430; --line:#2a3340; --txt:#e6ebf2; --dim:#93a1b5; --acc:#3ea6ff; --good:#4ade80; --bad:#f87171; }
   * { box-sizing: border-box; }
-  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--txt); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--txt); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+  textarea, input { -webkit-user-select: text; user-select: text; }
   a { color: var(--acc); }
   .wrap { max-width: 1240px; margin: 0 auto; padding: 14px 14px 40px; }
   header h1 { font-size: 19px; margin: 0 0 2px; letter-spacing: .2px; }
@@ -23,7 +25,9 @@
   @media (max-width: 420px) { .row > label { flex-basis: 118px; } .row > output { flex-basis: 54px; } }
   .deskwrap, #stage { position: relative; background: #000; border: 1px solid var(--line); border-radius: 10px; overflow: hidden;
       display: flex; align-items: center; justify-content: center;
-      aspect-ratio: 16 / 9; touch-action: none; user-select: none; -webkit-user-select: none; cursor: none; }
+      aspect-ratio: 16 / 9; touch-action: none; user-select: none; -webkit-user-select: none; cursor: none;
+      -webkit-touch-callout: none; }
+  #stage, #stage * { -webkit-touch-callout: none; -webkit-user-drag: none; }
   @media (max-width: 900px) and (pointer: coarse) { #stage { aspect-ratio: auto; height: 56vh; min-height: 270px; } }
   canvas#desk { display: block; touch-action: none; }
   .hint { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); max-width: 92%;
@@ -464,6 +468,19 @@
   stage.addEventListener('pointerup', function (e) { e.preventDefault(); endPress(e, false); }, { passive: false });
   stage.addEventListener('pointercancel', function (e) { endPress(e, true); }, { passive: false });
 
+  // ---------- iOS: keep the text-selection magnifier / callout off the stage ----------
+  // pointerdown fires before touchstart, so this only cancels the browser's own long-press selection.
+  stage.addEventListener('touchstart', function (e) {
+    if (e.target && e.target.closest && e.target.closest('#stageOverlay, button, a, input, select, textarea')) return;
+    if (e.touches.length === 1) e.preventDefault();
+  }, { passive: false });
+  stage.addEventListener('touchend', function () {});   // lets Safari treat the stage as a control, not selectable text
+  stage.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  stage.addEventListener('selectstart', function (e) { e.preventDefault(); });
+  stage.addEventListener('dragstart', function (e) { e.preventDefault(); });
+  stage.addEventListener('gesturestart', function (e) { e.preventDefault(); });
+  stage.addEventListener('click', function (e) { if (e.target === stage || e.target === desk) e.preventDefault(); });
+
   // ---------- next-up (Fitts) drill ----------
   function drillCfg() {
     return {
@@ -531,7 +548,7 @@
       done: false, presetIndex: presetIndex
     };
     var first = candidatePos(null, R, drill.cfg.spacing);
-    run.ghost = candidatePos(first, R, drill.cfg.spacing);
+    run.ghost = run.targets > 1 ? candidatePos(first, R, drill.cfg.spacing) : null;
     beginTarget(first);
     overlayHide();
     updateResults();
@@ -1033,7 +1050,8 @@
       flashRipple(t.x, t.y, '#4ade80');
       if (run.hits >= run.targets) { finishRun(); return; }
       var next = run.ghost;
-      run.ghost = candidatePos(next, run.R, drill.cfg.spacing);
+      // no ghost once the new active target is the last one
+      run.ghost = run.hits < run.targets - 1 ? candidatePos(next, run.R, drill.cfg.spacing) : null;
       beginTarget(next);
       updateResults();
     } else {
@@ -1096,12 +1114,28 @@
       ctx.strokeStyle = rp.c; ctx.globalAlpha = 1 - ra; ctx.lineWidth = 5; ctx.stroke(); ctx.globalAlpha = 1;
     }
 
-    // targets: next-up drill — dashed ghost = next, solid = active
+    // targets: next-up drill — dashed ghost = next, solid = active; the number = targets left to click
     if (run && !run.done && run.target) {
       var R = run.R;
+      var left = run.targets - run.hits;          // includes the active target
+      // number size is ~15 CSS px on any display (the canvas is 1920 px wide, whatever it is shown at)
+      var cs = cssWidth() / RW;
+      var fsR = Math.max(18, 15 / Math.max(cs, 0.0001));
+      var fitInside = 2 * R * cs >= 15 * 1.55;
+      var countLabel = function (n, cx, cy, color) {
+        ctx.fillStyle = color;
+        if (fitInside) { ctx.fillText(String(n), cx, cy); return; }
+        var off = R + fsR * 0.72;
+        ctx.fillText(String(n), cx, cy - off - fsR * 0.5 > 0 ? cy - off : cy + off);
+      };
+      ctx.save();
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.font = 'bold ' + Math.round(fsR) + 'px system-ui, -apple-system, "Segoe UI", sans-serif';
+      ctx.shadowColor = 'rgba(0,0,0,.65)'; ctx.shadowBlur = Math.max(4, fsR * 0.2);
       if (run.ghost) {
         ctx.beginPath(); ctx.arc(run.ghost.x, run.ghost.y, R, 0, Math.PI * 2);
         ctx.setLineDash([12, 12]); ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(74,222,128,0.55)'; ctx.stroke(); ctx.setLineDash([]);
+        if (left > 1) countLabel(left - 1, run.ghost.x, run.ghost.y, 'rgba(187,247,208,0.68)');
       }
       var tg = run.target, pulse = 0.5 + 0.5 * Math.sin(now / 260);
       var over = Math.hypot(pointer.x - tg.x, pointer.y - tg.y) <= R;
@@ -1112,6 +1146,8 @@
         ctx.beginPath(); ctx.arc(tg.x, tg.y, R + 9, 0, Math.PI * 2);
         ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(134,239,172,0.5)'; ctx.stroke();
       }
+      countLabel(left, tg.x, tg.y, over ? '#ffffff' : '#eafff2');
+      ctx.restore();
     }
 
     // pointer: standard arrow cursor (tip at pointer.x, pointer.y)
