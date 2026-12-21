@@ -1176,6 +1176,7 @@
     };
     showRematchCard();
   }
+  function rw(n) { return n + (n === 1 ? ' round' : ' rounds'); }
   function rmtSideStats(recs) {
     if (!recs.length) return null;
     var per = [];
@@ -1189,8 +1190,8 @@
     var sa = rmtSideStats(rematch.results.A), sb = rmtSideStats(rematch.results.B);
     var body = '<b>' + esc(pick.label) + '</b><br>' +
       '<span style="color:#9fb3c8">Rematch round ' + (rematch.round + 1) + ' of ' + rematch.seq.length + ' — setting ' + side + '</span><br><br>' +
-      'A: ' + esc(rematch.A.label) + (sa ? ' — ' + sa.n + ' rounds, mean score ' + sa.meanRound.toFixed(2) : '') + '<br>' +
-      'B: ' + esc(rematch.B.label) + (sb ? ' — ' + sb.n + ' rounds, mean score ' + sb.meanRound.toFixed(2) : '') +
+      'A: ' + esc(rematch.A.label) + (sa ? ' — ' + rw(sa.n) + ', mean score ' + sa.meanRound.toFixed(2) : '') + '<br>' +
+      'B: ' + esc(rematch.B.label) + (sb ? ' — ' + rw(sb.n) + ', mean score ' + sb.meanRound.toFixed(2) : '') +
       '<br><br>Next: ' + rematch.cfg.perRun + ' targets (' + rematch.cfg.size + ' px, ' + rematch.cfg.spacing + ' distances).';
     overlayShow('Rematch · round ' + (rematch.round + 1) + ' of ' + rematch.seq.length + ' · ' + side, body, {
       primary: ['Start round', rematchStartRound],
@@ -1255,7 +1256,7 @@
   }
   function rematchVerdict(a) {
     if (a.k < 2) return 'Not enough rounds — nothing to compare yet.';
-    if (a.k < 4) return 'Only ' + a.k + ' paired rounds — too few for a verdict (need at least 4; 8 is better).';
+    if (a.k < 4) return 'Only ' + a.k + (a.k === 1 ? ' pair' : ' pairs') + ' — too few for a verdict (need at least 4; 8 is better).';
     var ci = (a.lo >= 0 ? '+' : '') + a.lo.toFixed(1) + '% to ' + (a.hi >= 0 ? '+' : '') + a.hi.toFixed(1) + '%';
     if (a.sig) return 'A is ahead by ' + Math.abs(a.rel).toFixed(1) + '% (95% CI ' + ci + ') — outside the noise.';
     if (a.lo > -5 && a.hi < 5) return 'No difference (' + a.rel.toFixed(1) + '%, 95% CI ' + ci + ') — the two settings are equivalent within noise.';
@@ -1268,7 +1269,7 @@
       return tag + ': ' + pick.label + ' — mean round score ' + st.meanRound.toFixed(2) +
         ' · ' + (isFinite(st.stats.throughput) ? st.stats.throughput.toFixed(1) + ' bits/s' : '—') +
         ' · median ' + (isFinite(st.stats.medianTime) ? st.stats.medianTime.toFixed(2) + ' s' : '—') +
-        ' · overshoot ' + overshootPct(st.stats) + '% · ' + st.n + ' rounds (' + st.stats.hits + ' targets)';
+        ' · overshoot ' + overshootPct(st.stats) + '% · ' + rw(st.n) + ' (' + st.stats.hits + ' targets)';
     }
     var lines = ['RustDesk pointer inertia lab — rematch (A/B, paired rounds)'];
     lines.push(sideLine('A', rematch.A, sa));
@@ -1279,7 +1280,7 @@
         ' · rounds won A ' + a.winsA + ' / B ' + a.winsB + ' (sign test p ' + a.p.toFixed(2) + ')');
     }
     lines.push('verdict: ' + rematchVerdict(a));
-    lines.push(a.k + ' paired rounds × ' + rematch.cfg.perRun + ' targets (' + rematch.cfg.size + ' px, ' + rematch.cfg.spacing + ' distances)');
+    lines.push(a.k + (a.k === 1 ? ' pair' : ' pairs') + ' × ' + rematch.cfg.perRun + ' targets (' + rematch.cfg.size + ' px, ' + rematch.cfg.spacing + ' distances)');
     lines.push('link (A): ' + location.href);
     return lines.join('\n');
   }
@@ -1295,10 +1296,10 @@
         (a.lo >= 0 ? '+' : '') + a.lo.toFixed(1) + '% to ' + (a.hi >= 0 ? '+' : '') + a.hi.toFixed(1) + '%' +
         ' · rounds won A ' + a.winsA + ' / B ' + a.winsB + ' (sign test p ' + a.p.toFixed(2) + ')'
       : 'not enough complete pairs yet';
-    var html = '<b>A: ' + esc(rematch.A.label) + '</b>' + (sa ? ' — mean round score ' + sa.meanRound.toFixed(2) + ' · ' + sa.n + ' rounds' : '') +
-      '<br><b>B: ' + esc(rematch.B.label) + '</b>' + (sb ? ' — mean round score ' + sb.meanRound.toFixed(2) + ' · ' + sb.n + ' rounds' : '') +
+    var html = '<b>A: ' + esc(rematch.A.label) + '</b>' + (sa ? ' — mean round score ' + sa.meanRound.toFixed(2) + ' · ' + rw(sa.n) : '') +
+      '<br><b>B: ' + esc(rematch.B.label) + '</b>' + (sb ? ' — mean round score ' + sb.meanRound.toFixed(2) + ' · ' + rw(sb.n) : '') +
       '<br><br>' + statsLine + '<br><br><b>' + esc(rematchVerdict(a)) + '</b>' +
-      (a.nA !== a.nB || a.k < rematch.roundsPer ? '<br><small>Stopped at ' + a.k + ' paired rounds of ' + rematch.roundsPer + '.</small>' : '');
+      (a.nA !== a.nB || a.k < rematch.roundsPer ? '<br><small>Stopped at ' + rw(a.k) + ' paired of ' + rematch.roundsPer + '.</small>' : '');
     overlayShow('Rematch result', html, {
       primary: ['Copy result', function (ev) { copyText(lastRematchText, ev.target); }],
       alt: ['Rematch again', showRematchSetup],
