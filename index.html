@@ -30,6 +30,11 @@
       background: rgba(8, 12, 18, .78); border: 1px solid #2b3644; color: #b9c6d8; font-size: 12px; line-height: 1.35;
       padding: 6px 12px; border-radius: 999px; text-align: center; pointer-events: none; }
   .hint.gone { display: none; }
+  .prog { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); display: none; flex-direction: column;
+      align-items: center; gap: 4px; min-width: 130px; max-width: 92%; padding: 5px 12px 7px; border-radius: 10px;
+      background: rgba(8, 12, 18, .8); border: 1px solid #2b3644; color: #cfe0f2; font-size: 12px; pointer-events: none; }
+  .prog b { display: block; height: 4px; width: 140px; max-width: 100%; border-radius: 3px; background: #223041; position: relative; overflow: hidden; }
+  .prog b::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: var(--w, 0%); background: #4ade80; }
   #stageOverlay { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; padding: 12px;
       background: rgba(4, 8, 12, .38); }
   .ovcard { max-width: 94%; max-height: 94%; overflow: auto; background: rgba(10, 15, 22, .94); border: 1px solid #33506b;
@@ -88,6 +93,10 @@
       <div class="deskwrap" id="stage" aria-label="remote screen and trackpad — drag or swipe here to move the pointer">
         <canvas id="desk" width="1920" height="1080"></canvas>
         <div class="hint" id="stageHint">Drag or swipe anywhere here to move the pointer · tap = click</div>
+        <div class="prog" id="drillProg">
+          <span id="drillProgText"></span>
+          <b id="drillProgBar"></b>
+        </div>
         <div id="stageOverlay">
           <div class="ovcard">
             <div class="ovtitle" id="ovTitle"></div>
@@ -615,7 +624,19 @@
     b.textContent = drill ? (drill.waiting ? 'Continue' : (drill.done ? 'Start drill' : 'Restart drill')) : 'Start next-up drill';
   }
 
+  function updateProgress() {
+    var el = document.getElementById('drillProg');
+    if (!run || run.done || !drill || drill.done || drill.waiting) { el.style.display = 'none'; return; }
+    el.style.display = 'flex';
+    var txt = (drill.plan.length > 1 ? 'Run ' + (drill.index + 1) + '/' + drill.plan.length + ' · ' : '') +
+      'Target ' + Math.min(run.hits + 1, run.targets) + ' of ' + run.targets;
+    document.getElementById('drillProgText').textContent = txt;
+    var pct = Math.round(run.hits / run.targets * 100);
+    document.getElementById('drillProgBar').style.setProperty('--w', pct + '%');
+  }
+
   function updateResults() {
+    updateProgress();
     var box = document.getElementById('results');
     if (!drill) { box.style.display = 'none'; return; }
     box.style.display = 'block';
@@ -667,8 +688,11 @@
     var s = statsOf(rec), e = null;
     for (var i = 0; i < scores.length; i++) if (scores[i].name === name) { e = scores[i]; break; }
     if (!e) { e = { name: name, runs: [] }; scores.push(e); }
-    e.runs.push({ t: s.medianTime, tp: s.throughput, misses: s.misses, hits: s.hits,
-                  os: s.overshoot, path: s.pathEfficiency, sw: s.swipesPerTarget });
+    e.runs.push({
+      ts: Date.now(), t: s.medianTime, tp: s.throughput, misses: s.misses, hits: s.hits,
+      os: s.overshoot, path: s.pathEfficiency, sw: s.swipesPerTarget,
+      cfg: drill ? { size: drill.cfg.size, spacing: drill.cfg.spacing, perRun: drill.cfg.perRun } : null
+    });
     saveScores();
   }
   function aggScore(e) {
@@ -682,9 +706,13 @@
       overshootRate: hits ? os / hits * 100 : 0
     };
   }
+  function sortedAggs() {
+    return scores.map(aggScore).filter(function (a) { return a.rounds > 0; })
+      .sort(function (a, b) { return (b.throughput || 0) - (a.throughput || 0); });
+  }
   function scoreboardHtml() {
     if (!scores.length) return 'No rounds yet — finish a drill and it will show up here.';
-    var aggs = scores.map(aggScore).sort(function (a, b) { return (b.throughput || 0) - (a.throughput || 0); });
+    var aggs = sortedAggs();
     var out = '';
     for (var i = 0; i < aggs.length; i++) {
       var a = aggs[i];
@@ -809,14 +837,16 @@
       if (run.ghost) {
         ctx.beginPath(); ctx.arc(run.ghost.x, run.ghost.y, R, 0, Math.PI * 2);
         ctx.setLineDash([12, 12]); ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(74,222,128,0.55)'; ctx.stroke(); ctx.setLineDash([]);
-        ctx.beginPath(); ctx.arc(run.ghost.x, run.ghost.y, 5, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(74,222,128,0.55)'; ctx.fill();
       }
       var tg = run.target, pulse = 0.5 + 0.5 * Math.sin(now / 260);
+      var over = Math.hypot(pointer.x - tg.x, pointer.y - tg.y) <= R;
       ctx.beginPath(); ctx.arc(tg.x, tg.y, R, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(74,222,128,0.22)'; ctx.fill();
-      ctx.lineWidth = 4 + 2 * pulse; ctx.strokeStyle = '#4ade80'; ctx.stroke();
-      ctx.beginPath(); ctx.arc(tg.x, tg.y, 4, 0, Math.PI * 2); ctx.fillStyle = '#bbf7d0'; ctx.fill();
+      ctx.fillStyle = over ? 'rgba(134,239,172,0.40)' : 'rgba(74,222,128,0.22)'; ctx.fill();
+      ctx.lineWidth = over ? 7 : (4 + 2 * pulse); ctx.strokeStyle = over ? '#bbf7d0' : '#4ade80'; ctx.stroke();
+      if (over) {
+        ctx.beginPath(); ctx.arc(tg.x, tg.y, R + 9, 0, Math.PI * 2);
+        ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(134,239,172,0.5)'; ctx.stroke();
+      }
     }
 
     // pointer: standard arrow cursor (tip at pointer.x, pointer.y)
@@ -1052,18 +1082,41 @@
     if (e.key === 'r' || e.key === 'R') { pointer.x = RW / 2; pointer.y = RH / 2; trail.length = 0; glide = null; speed = 0; }
   });
 
+  function fmtRunScore(r) {
+    var clicks = (r.hits || 0) + (r.misses || 0);
+    return 'targets ' + r.hits + ' · median ' + (isFinite(r.t) ? r.t.toFixed(2) + ' s' : '—') +
+      ' · ' + (isFinite(r.tp) ? r.tp.toFixed(1) + ' bits/s' : '—') +
+      ' · misses ' + (r.misses || 0) + ' (' + (clicks ? ((r.misses || 0) / clicks * 100).toFixed(0) : 0) + '/100)' +
+      ' · overshoot ' + (r.os || 0) + '/' + r.hits +
+      ' · path ×' + (isFinite(r.path) ? r.path.toFixed(2) : '—') +
+      ' · swipes ' + (isFinite(r.sw) ? r.sw.toFixed(1) : '—') + '/target';
+  }
+
   function drillReportLines() {
-    if (!drill) return [];
-    var c = drill.cfg, out = [];
-    out.push('drill: next-up Fitts · target ' + c.size + ' px · distance ' + c.spacing + ' · ' + c.perRun + '/run' +
-      (drill.compare ? ' · blind A/B, ' + drill.plan.length + ' runs' : ''));
-    drill.runs.forEach(function (rec, i) {
-      out.push('  run ' + (i + 1) + ' [' + rec.presetName + ']: ' + fmtStats(statsOf(rec)));
+    var out = [], total = 0, lastCfg = null;
+    scores.forEach(function (e) {
+      e.runs.forEach(function (r) { total++; if (r.cfg) lastCfg = r.cfg; });
     });
-    if (drill.compare && drill.done) {
-      var cmp = compareStats();
-      out.push('  A [' + cmp.nameA + '] (2 runs): ' + fmtStats(cmp.a));
-      out.push('  B [' + cmp.nameB + '] (2 runs): ' + fmtStats(cmp.b));
+    if (!total) return out;
+    if (lastCfg) out.push('drill: next-up Fitts · target ' + lastCfg.size + ' px · distance ' + lastCfg.spacing + ' · ' + lastCfg.perRun + '/run');
+    out.push('all drill runs (' + total + '):');
+    var n = 0;
+    scores.forEach(function (e) {
+      e.runs.forEach(function (r) {
+        n++;
+        out.push('  run ' + n + ' [' + e.name + ']: ' + fmtRunScore(r));
+      });
+    });
+    var aggs = sortedAggs();
+    if (aggs.length) {
+      out.push('per preset:');
+      for (var i = 0; i < aggs.length; i++) {
+        var a = aggs[i];
+        out.push('  ' + (i === 0 && isFinite(a.throughput) ? '*' : ' ') + ' ' + a.name + ' — ' + a.rounds + (a.rounds === 1 ? ' round' : ' rounds') + ' · ' +
+          (isFinite(a.throughput) ? a.throughput.toFixed(1) + ' bits/s' : '—') + ' · median ' +
+          (isFinite(a.medianTime) ? a.medianTime.toFixed(2) + ' s' : '—') + ' · misses ' + a.missesPer100.toFixed(0) +
+          '/100 · overshoot ' + a.overshootRate.toFixed(0) + '%');
+      }
     }
     return out;
   }

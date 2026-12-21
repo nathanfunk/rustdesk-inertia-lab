@@ -32,7 +32,10 @@ so a shared link reproduces exact parameters.
 - **Blind A/B compare** — pick two presets; the drill runs A, B, B, A (8/12/16 targets each), switching
   presets automatically, then reports both aggregated and per-run. `Copy report` includes the runs.
 - **On-screen results + scoreboard** — run results appear as a card over the remote screen (median time,
-  bits/s, misses/100, overshoot, path, swipes), with **Continue** between compare runs. Every finished run
+  bits/s, misses/100, overshoot, path, swipes), with **Continue** between compare runs. While a run is
+  live a small pill at the top of the screen shows "Target 3 of 8" (and "Run 2/4") with a progress bar.
+  The active target is outlined solid, the next one dashed, and the active ring brightens with a halo
+  when the pointer is inside it (confirming a tap will count). Every finished run
   is added to a per-preset scoreboard (saved in this browser's localStorage, so it accumulates over rounds
   and sessions): rounds, avg bits/s, median time, misses/100, overshoot rate, ranked best-first. The
   **Scores** button shows it any time; Clear scores empties it. Custom slider settings are labelled
