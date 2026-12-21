@@ -22,8 +22,15 @@ so a shared link reproduces exact parameters.
 
 ## What it does
 
-- A simulated 1920×1080 remote desktop with a pointer, a motion trail and a target drill
-  (8 targets; measures median/mean time, swipes per target, misses).
+- A simulated 1920×1080 remote desktop with a pointer and a motion trail.
+- **Next-up drill (Fitts task)** — the screen shows the active target (solid ring) and the *next*
+  one as a dashed ghost, so there's no reaction-time hunt: click the active target and the ghost
+  becomes active. Sizes 32/64/128 px remote, distance bands near/mixed/far, 8/12/16 targets per run.
+  Metrics: median click-to-click time, throughput (bits/s = mean ID / median time, ID = log2(D/W + 1)),
+  misses per 100 clicks, overshoot count (pointer passed the far edge then came back), path efficiency
+  (distance travelled ÷ straight-line distance), swipes per target.
+- **Blind A/B compare** — pick two presets; the drill runs A, B, B, A (8/12/16 targets each), switching
+  presets automatically, then reports both aggregated and per-run. `Copy report` includes the runs.
 - The screen **is** the trackpad: drag with a mouse or swipe with a finger anywhere on the remote
   screen area; lift to trigger the glide. Tap there (or press Space) to click at the pointer.
   `R` resets the pointer. On phones the stage is taller than the 16:9 picture (letterboxed) so there

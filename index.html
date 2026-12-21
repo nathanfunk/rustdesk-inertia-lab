@@ -82,7 +82,7 @@
       </div>
 
       <div class="padbar">
-        <button class="btn good" id="btnDrill">Start target drill</button>
+        <button class="btn good" id="btnDrill">Start next-up drill</button>
         <button class="btn" id="btnClick">Click at pointer</button>
         <button class="btn" id="btnReset">Reset pointer</button>
         <button class="btn" id="btnLink">Copy share link</button>
@@ -105,6 +105,37 @@
     <aside>
       <h2>Presets</h2>
       <div class="presets" id="presets"></div>
+
+      <fieldset>
+        <legend>Next-up drill (Fitts)</legend>
+        <div class="row">
+          <label for="d_size">Target diameter</label>
+          <select id="d_size">
+            <option value="32">Small — 32 px</option>
+            <option value="64" selected>Medium — 64 px</option>
+            <option value="128">Large — 128 px</option>
+          </select>
+        </div>
+        <div class="row">
+          <label for="d_spacing">Target distance</label>
+          <select id="d_spacing">
+            <option value="near">Near</option>
+            <option value="mixed" selected>Mixed</option>
+            <option value="far">Far</option>
+          </select>
+        </div>
+        <div class="row">
+          <label for="d_perRun">Targets per run</label>
+          <select id="d_perRun">
+            <option value="8">8</option>
+            <option value="12" selected>12</option>
+            <option value="16">16</option>
+          </select>
+        </div>
+        <div class="row"><label for="d_compare">Blind A/B compare</label><input id="d_compare" type="checkbox"><output></output></div>
+        <div class="row" id="rowAB" style="display:none"><label for="d_presetA">A preset</label><select id="d_presetA"></select></div>
+        <div class="row" id="rowAB2" style="display:none"><label for="d_presetB">B preset</label><select id="d_presetB"></select></div>
+      </fieldset>
 
       <fieldset>
         <legend>Model</legend>
@@ -186,7 +217,7 @@
       <code>remote px = CSS px × remoteWidth / displayedWidth × pointer speed</code> maps them to the 1920×1080 screen.</p>
     <p>Reference curves: iOS UIScrollView deceleration <code>.normal = 0.998/ms</code> (τ = 499.5 ms),
       <code>.fast = 0.99/ms</code> (τ = 99.5 ms); Android OverScroller spline K = ln(0.78)/ln(0.9) ≈ 2.36.
-      Nothing is uploaded or logged. Share a settings link (URL) plus the target-drill numbers in the discussion.</p>
+      Nothing is uploaded or logged. Share a settings link (URL) plus the next-up drill numbers in the discussion.</p>
   </footer>
 </div>
 
@@ -264,9 +295,9 @@
   var press = null;            // {x,y,t}
   var movedDuringPress = 0;
 
-  // ---------- drill state ----------
-  var drill = null;            // {n, hits, misses, times, swipes, target:{x,y,shown}, swipesThis}
-  var N_TARGETS = 8, TARGET_R = 30;
+  // ---------- next-up (Fitts) drill state ----------
+  var drill = null;   // session: { cfg, plan, index, runs[], waiting, done, compare }
+  var run = null;     // current run
 
   // ---------- coordinate scaling ----------
   function fitCanvas() {
@@ -291,6 +322,7 @@
   function moveRemote(dx, dy) {
     pointer.x = clamp(pointer.x + dx, 0, RW - 1);
     pointer.y = clamp(pointer.y + dy, 0, RH - 1);
+    trackDrillMove(dx, dy);
   }
   function gainFor(v) {
     if (!P.accel) return 1;
@@ -387,71 +419,220 @@
     var p = press; press = null;
     var isTap = p && !cancelled && (now - p.t) < 350 && movedDuringPress < 10;
     if (isTap) { doClick(); return; }
+    if (run && !run.done) run.swipesThis++;
     if (!cancelled) startGlide(now);
   }
   stage.addEventListener('pointerup', function (e) { e.preventDefault(); endPress(e, false); }, { passive: false });
   stage.addEventListener('pointercancel', function (e) { endPress(e, true); }, { passive: false });
 
-  // ---------- clicks & drill ----------
-  function doClick() {
-    if (!drill) { flashRipple(pointer.x, pointer.y, '#9ecbff'); return; }
-    var t = drill.target;
-    if (!t) return;
-    var hit = Math.hypot(pointer.x - t.x, pointer.y - t.y) <= TARGET_R;
-    if (hit) {
-      drill.times.push((performance.now() - t.shown) / 1000);
-      drill.swipes += drill.swipesThis;
-      drill.hits++;
-      flashRipple(t.x, t.y, '#4ade80');
-      if (drill.hits >= N_TARGETS) { finishDrill(); return; }
-      newTarget();
-    } else {
-      drill.misses++;
-      flashRipple(pointer.x, pointer.y, '#f87171');
-      updateResults();
-    }
+  // ---------- next-up (Fitts) drill ----------
+  function drillCfg() {
+    return {
+      size: Number(document.getElementById('d_size').value),
+      spacing: document.getElementById('d_spacing').value,
+      perRun: Number(document.getElementById('d_perRun').value),
+      compare: document.getElementById('d_compare').checked,
+      presetA: Number(document.getElementById('d_presetA').value),
+      presetB: Number(document.getElementById('d_presetB').value)
+    };
   }
 
-  function newTarget() {
-    var m = 160;
-    var x = m + Math.random() * (RW - 2 * m);
-    var y = m + Math.random() * (RH - 2 * m);
-    drill.target = { x: x, y: y, shown: performance.now() };
-    drill.swipesThis = 0;
-  }
-
-  function startDrill() {
-    drill = { hits: 0, misses: 0, times: [], swipes: 0, swipesThis: 0, target: null };
-    newTarget();
-    document.getElementById('results').style.display = 'block';
-    document.getElementById('reportBox').style.display = 'none';
-    updateResults();
-  }
-  function finishDrill() {
-    drill.done = true;
-    drill.target = null;
-    updateResults(true);
-  }
   function median(a) {
     if (!a.length) return NaN;
     var b = a.slice().sort(function (x, y) { return x - y; });
     var m = Math.floor(b.length / 2);
     return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2;
   }
-  function summary() {
-    if (!drill) return '';
-    var med = median(drill.times), mean = drill.times.length ? drill.times.reduce(function (a, b) { return a + b; }, 0) / drill.times.length : NaN;
-    return 'targets ' + drill.hits + '/' + N_TARGETS +
-      ' · median ' + (isFinite(med) ? med.toFixed(2) : '—') + ' s' +
-      ' · mean ' + (isFinite(mean) ? mean.toFixed(2) : '—') + ' s' +
-      ' · swipes ' + drill.swipes + ' (' + (drill.hits ? (drill.swipes / drill.hits).toFixed(1) : '—') + '/target)' +
-      ' · misses ' + drill.misses;
+  function mean(a) {
+    return a.length ? a.reduce(function (s, v) { return s + v; }, 0) / a.length : NaN;
   }
-  function updateResults(finished) {
+
+  // random target centre, at a distance inside the selected band from `prev`
+  function candidatePos(prev, R, spacing) {
+    var m = 150 + R;
+    var ranges = { near: [260, 620], far: [700, 1450], mixed: [280, 1300] };
+    var rg = ranges[spacing] || ranges.mixed;
+    for (var i = 0; i < 200; i++) {
+      var x = m + Math.random() * (RW - 2 * m);
+      var y = m + Math.random() * (RH - 2 * m);
+      if (!prev) return { x: x, y: y };
+      var d = Math.hypot(x - prev.x, y - prev.y);
+      if (d >= rg[0] && d <= rg[1]) return { x: x, y: y };
+    }
+    return { x: m + Math.random() * (RW - 2 * m), y: m + Math.random() * (RH - 2 * m) };
+  }
+
+  function beginTarget(t) {
+    run.target = t;
+    run.tActive = performance.now();
+    var dx = t.x - pointer.x, dy = t.y - pointer.y;
+    run.D = Math.hypot(dx, dy);
+    run.ID = Math.max(0, Math.log2(run.D / (2 * run.R) + 1));   // Shannon ID, bits
+    run.ux = run.D > 0.001 ? dx / run.D : 0;
+    run.uy = run.D > 0.001 ? dy / run.D : 0;
+    run.pMax = -run.D;
+    run.pathThis = 0;
+    run.swipesThis = 0;
+  }
+
+  // called from moveRemote: path length + overshoot along the movement axis
+  function trackDrillMove(dx, dy) {
+    if (!run || run.done) return;
+    run.pathThis += Math.hypot(dx, dy);
+    if (run.ux !== 0 || run.uy !== 0) {
+      var p = (pointer.x - run.target.x) * run.ux + (pointer.y - run.target.y) * run.uy;
+      if (p > run.pMax) run.pMax = p;
+    }
+  }
+
+  function startDrill() {
+    var cfg = drillCfg();
+    drill = { cfg: cfg, index: 0, runs: [], done: false, waiting: false, compare: cfg.compare };
+    drill.plan = cfg.compare ? [cfg.presetA, cfg.presetB, cfg.presetB, cfg.presetA] : [null];
+    document.getElementById('results').style.display = 'block';
+    document.getElementById('reportBox').style.display = 'none';
+    nextRunInPlan();
+  }
+
+  function nextRunInPlan() {
+    if (drill.index >= drill.plan.length) { finishDrill(); return; }
+    var pi = drill.plan[drill.index];
+    if (pi !== null) { resetP(Object.assign({}, DEF, PRESETS[pi].v)); pushURL(); syncUI(); }
+    startRun(pi);
+  }
+
+  function startRun(presetIndex) {
+    var R = drill.cfg.size / 2;
+    run = {
+      R: R, targets: drill.cfg.perRun, hits: 0, misses: 0,
+      times: [], ids: [], overshoot: 0, pathRatios: [], swipes: 0, swipesThis: 0,
+      target: null, ghost: null, tActive: 0, pMax: 0, pathThis: 0, D: 0, ID: 0, ux: 0, uy: 0,
+      done: false, presetIndex: presetIndex
+    };
+    var first = candidatePos(null, R, drill.cfg.spacing);
+    run.ghost = candidatePos(first, R, drill.cfg.spacing);
+    beginTarget(first);
+    updateResults();
+    updateDrillButton();
+  }
+
+  function recordRun() {
+    drill.runs.push({
+      presetIndex: run.presetIndex,
+      presetName: run.presetIndex === null ? 'current settings' : PRESETS[run.presetIndex].name,
+      times: run.times.slice(), ids: run.ids.slice(), overshoot: run.overshoot,
+      misses: run.misses, hits: run.hits, pathRatios: run.pathRatios.slice(), swipes: run.swipes
+    });
+  }
+
+  function finishRun() {
+    recordRun();
+    run.done = true; run.target = null; run.ghost = null;
+    drill.index++;
+    if (drill.index < drill.plan.length) {
+      drill.waiting = true;
+      updateResults();
+    } else {
+      drill.done = true;
+      run = null;
+      updateResults();
+    }
+    updateDrillButton();
+  }
+
+  function finishDrill() { drill.done = true; run = null; updateResults(); updateDrillButton(); }
+
+  function statsOf(rec) {
+    var med = median(rec.times), id = mean(rec.ids), clicks = rec.hits + rec.misses;
+    return {
+      hits: rec.hits, misses: rec.misses, medianTime: med, meanID: id,
+      throughput: (isFinite(med) && med > 0) ? id / med : NaN,
+      missesPer100: clicks ? rec.misses / clicks * 100 : 0,
+      overshoot: rec.overshoot,
+      pathEfficiency: median(rec.pathRatios),
+      swipesPerTarget: rec.hits ? rec.swipes / rec.hits : NaN
+    };
+  }
+  function fmtStats(s) {
+    return 'median ' + (isFinite(s.medianTime) ? s.medianTime.toFixed(2) + ' s' : '—') +
+      ' · ' + (isFinite(s.throughput) ? s.throughput.toFixed(1) + ' bits/s' : '—') +
+      ' · misses ' + s.misses + ' (' + s.missesPer100.toFixed(0) + '/100)' +
+      ' · overshoot ' + s.overshoot + '/' + s.hits +
+      ' · path ×' + (isFinite(s.pathEfficiency) ? s.pathEfficiency.toFixed(2) : '—') +
+      ' · swipes ' + (isFinite(s.swipesPerTarget) ? s.swipesPerTarget.toFixed(1) : '—') + '/target';
+  }
+  function combinedStats(recs) {
+    var c = { hits: 0, misses: 0, times: [], ids: [], overshoot: 0, pathRatios: [], swipes: 0 };
+    recs.forEach(function (r) {
+      c.hits += r.hits; c.misses += r.misses; c.overshoot += r.overshoot; c.swipes += r.swipes;
+      c.times = c.times.concat(r.times); c.ids = c.ids.concat(r.ids); c.pathRatios = c.pathRatios.concat(r.pathRatios);
+    });
+    return statsOf(c);
+  }
+  function compareStats() {
+    var a = drill.plan[0], b = drill.plan[1];
+    var ra = drill.runs.filter(function (r) { return r.presetIndex === a; });
+    var rb = drill.runs.filter(function (r) { return r.presetIndex === b; });
+    return {
+      a: combinedStats(ra), b: combinedStats(rb),
+      nameA: (a === null ? 'current settings' : PRESETS[a].name),
+      nameB: (b === null ? 'current settings' : PRESETS[b].name)
+    };
+  }
+
+  function updateDrillButton() {
+    var b = document.getElementById('btnDrill');
+    b.textContent = drill ? (drill.waiting ? 'Continue' : (drill.done ? 'Start drill' : 'Restart drill')) : 'Start next-up drill';
+  }
+
+  function updateResults() {
     var box = document.getElementById('results');
-    var html = (finished ? '<b>Drill complete.</b> ' : 'Drill running: ') + esc(summary());
-    if (!finished) html = 'Target <b>' + (drill.hits + 1) + '/' + N_TARGETS + '</b> — glide the pointer onto it and tap. ' + esc(summary());
+    if (!drill) { box.style.display = 'none'; return; }
+    box.style.display = 'block';
+    var total = drill.plan.length, html;
+    if (drill.done) {
+      if (total === 1) {
+        html = '<b>Drill complete.</b><br>' + esc(fmtStats(statsOf(drill.runs[0])));
+      } else {
+        var cmp = compareStats();
+        html = '<b>Comparison complete.</b><br>' +
+          'A — ' + esc(cmp.nameA) + ': ' + esc(fmtStats(cmp.a)) + '<br>' +
+          'B — ' + esc(cmp.nameB) + ': ' + esc(fmtStats(cmp.b));
+      }
+    } else if (drill.waiting) {
+      html = 'Run <b>' + drill.index + ' of ' + total + '</b> done — press <b>Continue</b> for run ' + (drill.index + 1) + ' of ' + total + '.';
+    } else if (run && !run.done) {
+      html = 'Run ' + (drill.index + 1) + ' of ' + total + ' — target <b>' + (run.hits + 1) + '/' + run.targets +
+        '</b><br><small>Click the solid ring; the dashed ring is the next target.</small>';
+    } else {
+      html = '';
+    }
     box.innerHTML = html;
+  }
+
+  function doClick() {
+    if (!run || run.done) { flashRipple(pointer.x, pointer.y, '#9ecbff'); return; }
+    var t = run.target;
+    var d = Math.hypot(pointer.x - t.x, pointer.y - t.y);
+    if (d <= run.R + 0.5) {
+      var now = performance.now();
+      run.times.push((now - run.tActive) / 1000);
+      run.ids.push(run.ID);
+      run.pathRatios.push(run.D > 1 ? run.pathThis / run.D : 1);
+      if (run.pMax > run.R) run.overshoot++;
+      run.swipes += run.swipesThis;
+      run.hits++;
+      flashRipple(t.x, t.y, '#4ade80');
+      if (run.hits >= run.targets) { finishRun(); return; }
+      var next = run.ghost;
+      run.ghost = candidatePos(next, run.R, drill.cfg.spacing);
+      beginTarget(next);
+      updateResults();
+    } else {
+      run.misses++;
+      flashRipple(pointer.x, pointer.y, '#f87171');
+      updateResults();
+    }
   }
 
   // ---------- rendering ----------
@@ -503,14 +684,21 @@
       var ra = (now - rp.t) / 600;
       if (ra >= 1) { ripples.splice(r, 1); continue; }
       ctx.beginPath();
-      ctx.arc(rp.x, rp.y, TARGET_R + 40 * ra, 0, Math.PI * 2);
+      ctx.arc(rp.x, rp.y, (run ? run.R : 32) + 40 * ra, 0, Math.PI * 2);
       ctx.strokeStyle = rp.c; ctx.globalAlpha = 1 - ra; ctx.lineWidth = 5; ctx.stroke(); ctx.globalAlpha = 1;
     }
 
-    // target
-    if (drill && drill.target) {
-      var tg = drill.target, pulse = 0.5 + 0.5 * Math.sin(now / 260);
-      ctx.beginPath(); ctx.arc(tg.x, tg.y, TARGET_R, 0, Math.PI * 2);
+    // targets: next-up drill — dashed ghost = next, solid = active
+    if (run && !run.done && run.target) {
+      var R = run.R;
+      if (run.ghost) {
+        ctx.beginPath(); ctx.arc(run.ghost.x, run.ghost.y, R, 0, Math.PI * 2);
+        ctx.setLineDash([12, 12]); ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(74,222,128,0.55)'; ctx.stroke(); ctx.setLineDash([]);
+        ctx.beginPath(); ctx.arc(run.ghost.x, run.ghost.y, 5, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(74,222,128,0.55)'; ctx.fill();
+      }
+      var tg = run.target, pulse = 0.5 + 0.5 * Math.sin(now / 260);
+      ctx.beginPath(); ctx.arc(tg.x, tg.y, R, 0, Math.PI * 2);
       ctx.fillStyle = 'rgba(74,222,128,0.22)'; ctx.fill();
       ctx.lineWidth = 4 + 2 * pulse; ctx.strokeStyle = '#4ade80'; ctx.stroke();
       ctx.beginPath(); ctx.arc(tg.x, tg.y, 4, 0, Math.PI * 2); ctx.fillStyle = '#bbf7d0'; ctx.fill();
@@ -717,7 +905,7 @@
 
   // ---------- wire up buttons ----------
   document.getElementById('btnDrill').addEventListener('click', function () {
-    if (drill && !drill.done) { drill = null; document.getElementById('results').style.display = 'none'; }
+    if (drill && drill.waiting) { drill.waiting = false; nextRunInPlan(); return; }
     startDrill();
   });
   document.getElementById('btnClick').addEventListener('click', function () { doClick(); });
@@ -742,10 +930,21 @@
     if (e.key === 'r' || e.key === 'R') { pointer.x = RW / 2; pointer.y = RH / 2; trail.length = 0; glide = null; speed = 0; }
   });
 
-  // count swipes during drill on pointerdown
-  stage.addEventListener('pointerdown', function () {
-    if (drill && !drill.done && drill.target) drill.swipesThis++;
-  });
+  function drillReportLines() {
+    if (!drill) return [];
+    var c = drill.cfg, out = [];
+    out.push('drill: next-up Fitts · target ' + c.size + ' px · distance ' + c.spacing + ' · ' + c.perRun + '/run' +
+      (drill.compare ? ' · blind A/B, ' + drill.plan.length + ' runs' : ''));
+    drill.runs.forEach(function (rec, i) {
+      out.push('  run ' + (i + 1) + ' [' + rec.presetName + ']: ' + fmtStats(statsOf(rec)));
+    });
+    if (drill.compare && drill.done) {
+      var cmp = compareStats();
+      out.push('  A [' + cmp.nameA + '] (2 runs): ' + fmtStats(cmp.a));
+      out.push('  B [' + cmp.nameB + '] (2 runs): ' + fmtStats(cmp.b));
+    }
+    return out;
+  }
 
   // report box
   function showReport() {
@@ -755,11 +954,30 @@
     lines.push('settings: ' + paramsLine());
     lines.push('url: ' + location.href);
     lines.push('device: ' + (navigator.platform || '?') + ' | ' + (navigator.userAgent || '').slice(0, 140));
-    if (drill && drill.times.length) lines.push('drill: ' + summary());
+    var dl = drillReportLines();
+    for (var i = 0; i < dl.length; i++) lines.push(dl[i]);
     box.value = lines.join('\n');
   }
 
+  function buildDrillUI() {
+    var a = document.getElementById('d_presetA'), b = document.getElementById('d_presetB');
+    PRESETS.forEach(function (pr, i) {
+      a.add(new Option(pr.name, String(i)));
+      b.add(new Option(pr.name, String(i)));
+    });
+    a.value = '0'; b.value = '2';
+    var cb = document.getElementById('d_compare');
+    var toggle = function () {
+      var show = cb.checked ? '' : 'none';
+      document.getElementById('rowAB').style.display = show;
+      document.getElementById('rowAB2').style.display = show;
+    };
+    cb.addEventListener('change', toggle);
+    toggle();
+  }
+
   // ---------- boot ----------
+  buildDrillUI();
   buildControls();
   buildPresets();
   if (!readURL()) resetP(PRESETS[0].v);
@@ -778,6 +996,8 @@
     get speed() { return speed; },
     get glide() { return glide ? { kind: glide.kind, T: glide.T, D: glide.D, tau: glide.tau } : null; },
     get drill() { return drill; },
+    get run() { return run; },
+    statsOf: statsOf,
     kScale: kScale,
     startDrill: startDrill, doClick: doClick,
     place: function (x, y) { pointer.x = x; pointer.y = y; },
