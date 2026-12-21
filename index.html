@@ -272,31 +272,25 @@
   var RW = 1920, RH = 1080;
   var DEF = {
     model: 'quad', speed: 1,
-    accel: 1, accelStrength: 50, accelCurve: 0,
+    accel: 1, accelStrength: 50,
     glide: 1, glideStrength: 50,
     glideFloor: 650, glideCap: 1500, glideDivisor: 2500, staleMs: 55,
     accelFloor: 180, accelRange: 900, accelMax: 2.3,
     attackMs: 16, releaseMs: 24, speedCap: 1600, pauseMs: 80,
-    tauMs: 499.5, expMin: 20,
-    prec: 0, precGain: 50, precRamp: 300,
-    velWindow: 0,
-    euro: 0, euroFc: 3, euroBeta: 0.02
+    tauMs: 499.5, expMin: 20
   };
   var FIELDS = [
-    'model', 'speed', 'accel', 'accelStrength', 'accelCurve', 'glide', 'glideStrength',
+    'model', 'speed', 'accel', 'accelStrength', 'glide', 'glideStrength',
     'glideFloor', 'glideCap', 'glideDivisor', 'staleMs',
     'accelFloor', 'accelRange', 'accelMax', 'attackMs', 'releaseMs',
-    'speedCap', 'pauseMs', 'tauMs', 'expMin',
-    'prec', 'precGain', 'precRamp', 'velWindow', 'euro', 'euroFc', 'euroBeta'
+    'speedCap', 'pauseMs', 'tauMs', 'expMin'
   ];
   var KEYS = {
-    model: 'model', speed: 'spd', accel: 'acc', accelStrength: 'as', accelCurve: 'ac', glide: 'gl',
+    model: 'model', speed: 'spd', accel: 'acc', accelStrength: 'as', glide: 'gl',
     glideStrength: 'gs', glideFloor: 'gf', glideCap: 'gc', glideDivisor: 'gd',
     staleMs: 'sm', accelFloor: 'af', accelRange: 'ar', accelMax: 'ax',
     attackMs: 'at', releaseMs: 'rl', speedCap: 'sc', pauseMs: 'pm',
-    tauMs: 'tau', expMin: 'em',
-    prec: 'pr', precGain: 'pg', precRamp: 'pw', velWindow: 'vw',
-    euro: 'eu', euroFc: 'ef', euroBeta: 'eb'
+    tauMs: 'tau', expMin: 'em'
   };
   var PRESETS = [
     { name: 'iOS .fast — default',
@@ -343,8 +337,6 @@
   var glide = null;
   var press = null;            // {x,y,t}
   var movedDuringPress = 0;
-  var velSamples = [];
-  var euroX = 0, euroY = 0;
 
   // ---------- next-up (Fitts) drill state ----------
   var drill = null;   // session: { cfg, plan, index, runs[], waiting, done, compare }
@@ -376,18 +368,10 @@
     trackDrillMove(dx, dy);
   }
   function gainFor(v) {
-    var g = 1;
-    if (P.accel) {
-      var f = clamp((v - P.accelFloor) / Math.max(1, P.accelRange), 0, 1);
-      var sm = P.accelCurve ? f : f * f * (3 - 2 * f);
-      g = 1 + sm * P.accelMax * (P.accelStrength / 100);
-    }
-    if (P.prec) {
-      var fp = clamp(v / Math.max(1, P.precRamp), 0, 1);
-      var sm2 = fp * fp * (3 - 2 * fp);
-      g *= (P.precGain / 100) + (1 - P.precGain / 100) * sm2;
-    }
-    return g;
+    if (!P.accel) return 1;
+    var f = clamp((v - P.accelFloor) / Math.max(1, P.accelRange), 0, 1);
+    var sm = f * f * (3 - 2 * f);
+    return 1 + sm * P.accelMax * (P.accelStrength / 100);
   }
   function updateSpeed(dist, dtMs) {
     if (dtMs <= 0) return;
@@ -403,21 +387,6 @@
     if (!P.glide || P.model === 'off') return;
     if (now - lastMoveT > P.staleMs) return;
     var v = speed;
-    var gdx = dirX, gdy = dirY;
-    if (P.velWindow > 0 && velSamples.length >= 2) {
-      var newest = velSamples[velSamples.length - 1];
-      var oldest = velSamples[0];
-      for (var si = 0; si < velSamples.length; si++) {
-        if (now - velSamples[si].t <= P.velWindow) { oldest = velSamples[si]; break; }
-      }
-      var dtWin = newest.t - oldest.t;
-      var ddx = newest.x - oldest.x, ddy = newest.y - oldest.y;
-      var distWin = Math.hypot(ddx, ddy);
-      if (dtWin >= 8 && distWin >= 2) {
-        v = distWin / dtWin * 1000;
-        gdx = ddx / distWin; gdy = ddy / distWin;
-      }
-    }
     if (v <= P.glideFloor) return;
     if (P.model === 'quad') {
       var T = P.glideStrength * 10;          // 0..100 -> 0..1000 ms
@@ -425,11 +394,11 @@
       var gs = Math.min(Math.max(v - P.glideFloor, 0), P.glideCap);
       if (gs <= 0) return;
       var D = gs * T / P.glideDivisor;        // CSS px
-      glide = { kind: 'quad', t0: now, T: T, D: D, p: 0, dx: gdx, dy: gdy };
+      glide = { kind: 'quad', t0: now, T: T, D: D, p: 0, dx: dirX, dy: dirY };
     } else if (P.model === 'exp') {
       var v0 = Math.min(v, P.speedCap);
       glide = { kind: 'exp', t0: now, tau: Math.max(10, P.tauMs), v0: v0,
-                D: v0 * P.tauMs / 1000, p: 0, dx: gdx, dy: gdy };
+                D: v0 * P.tauMs / 1000, p: 0, dx: dirX, dy: dirY };
     }
   }
 
@@ -466,8 +435,6 @@
     var pt = padPos(e);
     lastX = pt.x; lastY = pt.y; prevT = performance.now(); lastMoveT = prevT;
     speed = 0; movedDuringPress = 0;
-    velSamples = [];
-    euroX = 0; euroY = 0;
     press = { x: pt.x, y: pt.y, t: prevT, id: e.pointerId };
   }, { passive: false });
 
@@ -480,22 +447,11 @@
     if (dx === 0 && dy === 0) return;
     lastX = e.clientX; lastY = e.clientY; prevT = now;
     movedDuringPress += Math.hypot(dx, dy);
-    velSamples.push({ t: now, x: e.clientX, y: e.clientY });
-    while (velSamples.length > 1 && (now - velSamples[0].t) > 200) velSamples.shift();
     var d = Math.hypot(dx, dy);
     if (d > 0) { dirX = dx / d; dirY = dy / d; }
     updateSpeed(d, dt);
     var g = gainFor(speed), k = kScale();
-    var mdx = dx, mdy = dy;
-    if (P.euro) {
-      var fc = Math.max(0.5, P.euroFc + P.euroBeta * speed);
-      var dtSec = Math.max(1, dt) / 1000;
-      var a = 1 / (1 + (1 / (2 * Math.PI * fc)) / dtSec);
-      euroX = a * dx + (1 - a) * euroX;
-      euroY = a * dy + (1 - a) * euroY;
-      mdx = euroX; mdy = euroY;
-    }
-    moveRemote(mdx * g * k, mdy * g * k);
+    moveRemote(dx * g * k, dy * g * k);
     lastMoveT = now;
   }, { passive: false });
 
@@ -788,16 +744,6 @@
   var AUTO_KEY = 'rd_pointer_inertia_autotune_v1';
   var lastAutoSummary = null;    // compact text from the last completed autotune
   var AUTO_PHASE_BUDGET = 6;     // settings evaluated per shape phase (baseline counts as 1)
-  // Add-on probe batch 2: boundary knobs of the winning glide+accel shape. Batch 1 (precision gain,
-  // velocity tracker, 1e smoothing, speed x1.25, floor 250) all lost, so it was retired.
-  var AUTO_FEATURES = [
-    { id: 'acurve', label: 'linear accel ramp (libinput-style)', apply: function (p) { if (!p.accel || p.accelCurve) return false; p.accelCurve = 1; return true; } },
-    { id: 'cap',    label: 'glide cap 3000 px/s', apply: function (p) { if (p.glideCap >= 3000) return false; p.glideCap = 3000; return true; } },
-    { id: 'stale',  label: 'pause tolerance 90 ms', apply: function (p) { if (p.staleMs >= 90) return false; p.staleMs = 90; return true; } },
-    { id: 'afloor', label: 'accel starts at 90 px/s', apply: function (p) { if (!p.accel || p.accelFloor <= 90) return false; p.accelFloor = 90; return true; } },
-    { id: 'gfloor', label: 'glide floor 450 px/s', apply: function (p) { if (p.glideFloor <= 450) return false; p.glideFloor = 450; return true; } }
-  ];
-
   function autoFamilyBase(model) {
     // canonical base per family: exp = iOS .fast (PRESETS[0]), quad = PR #17207 as proposed (PRESETS[2])
     return Object.assign({}, DEF, PRESETS[model === 'quad' ? 2 : 0].v);
@@ -911,7 +857,6 @@
       auto.cfg.size + ' px, ' + auto.cfg.spacing + ' distances).';
     if (auto.evals.length) body += '<br><br>' + autoStandingsHtml();
     var title = 'Autotune · setting ' + (auto.evals.length + 1) + ' of up to ' + auto.maxTrials + ' · round ' + (c.results.length + 1) + '/' + c.target;
-    if (auto.phase === 3) title = 'Autotune · add-on probe ' + (auto.evals.length - (auto.featBaseCount || 0) + 1) + ' of ' + (auto.featTotal || 0) + ' · round ' + (c.results.length + 1) + '/' + c.target;
     overlayShow(title, body, {
         primary: ['Start round', autoStartRound],
         alt: ['Stop autotune', stopAutotune],
@@ -919,7 +864,7 @@
       });
   }
   function proposeCandidate(c) {
-    auto.cur = { u: c.u, P: c.P, label: c.label, reason: c.reason, results: [], target: c.rounds || auto.rounds, feature: c.feature || null, featureLabel: c.featureLabel || null };
+    auto.cur = { u: c.u, P: c.P, label: c.label, reason: c.reason, results: [], target: auto.rounds };
     showAutoCard();
   }
   function autoStartRound() {
@@ -951,36 +896,6 @@
     proposeCandidate({ u: autoUFromP(baseP, other), P: baseP, label: cfgLabel(baseP),
       reason: 'trying the other glide shape — ' + autoPhaseLabel(other) + ' (canonical starting point)' });
   }
-  function autoBeginFeatures() {
-    var ranked = auto.evals.slice().sort(function (a, b) { return b.score - a.score; });
-    auto.featBase = Object.assign({}, ranked[0].P);
-    auto.featBaseLabel = ranked[0].label;
-    auto.featBaseScore = ranked[0].score;
-    auto.featQueue = AUTO_FEATURES.slice();
-    auto.featTotal = AUTO_FEATURES.filter(function (f) { return f.apply(Object.assign({}, auto.featBase)) !== false; }).length;
-    auto.featBaseCount = auto.evals.length;
-    auto.phase = 3;
-    auto.maxTrials = auto.evals.length + AUTO_FEATURES.length;
-    autoNextFeatureOrFinish();
-  }
-  function autoNextFeatureOrFinish() {
-    while (auto.featQueue.length) {
-      var f = auto.featQueue.shift();
-      var p = Object.assign({}, auto.featBase);
-      if (f.apply(p) === false) continue;
-      proposeCandidate({
-        u: null,
-        P: p,
-        label: f.label + ' · ' + cfgLabel(p),
-        reason: 'add-on probe: ' + f.label + ' on top of the best so far (' + cfgLabel(auto.featBase) + ')',
-        rounds: 1,
-        feature: f.id,
-        featureLabel: f.label
-      });
-      return;
-    }
-    finishAutotune();
-  }
   function autoRoundDone() {
     run = null;
     var c = auto.cur;
@@ -989,12 +904,8 @@
     if (c.results.length < c.target) { showAutoCard(); return; }
     var agg = combinedStats(c.results);
     var evModel = (c.P.model === 'quad' || c.P.model === 'exp') ? c.P.model : auto.model;
-    var ev = { u: c.u ? c.u.slice() : null, P: Object.assign({}, c.P), label: c.label, score: autoScore(agg), stats: agg, rounds: c.results.length, model: evModel, feature: c.feature || null, featureLabel: c.featureLabel || null };
+    var ev = { u: c.u ? c.u.slice() : null, P: Object.assign({}, c.P), label: c.label, score: autoScore(agg), stats: agg, rounds: c.results.length, model: evModel };
     auto.evals.push(ev);
-    if (auto.phase === 3) {
-      autoNextFeatureOrFinish();
-      return;
-    }
     auto.phaseCount++;
     var prevBest = auto.best ? auto.best.score : -Infinity;
     if (!auto.best) {
@@ -1007,12 +918,12 @@
     if (auto.best && auto.best.u && auto.best.u[0] > 0.995) autoExtendHi();   // best is on the top edge → widen the range
     if (auto.phaseCount >= auto.phaseBudget) {
       if (auto.phase === 1) { autoBeginPhase2(); return; }
-      autoBeginFeatures(); return;
+      finishAutotune(); return;
     }
     var next = autoNextProbe();
     if (!next) {
       if (auto.phase === 1) { autoBeginPhase2(); return; }
-      autoBeginFeatures(); return;
+      finishAutotune(); return;
     }
     proposeCandidate(next);
   }
@@ -1038,30 +949,12 @@
     if (byShape['exp']) shapeParts.push('exp — ' + byShape['exp'].label + ' ' + byShape['exp'].score.toFixed(2));
     if (byShape['quad']) shapeParts.push('quad — ' + byShape['quad'].label + ' ' + byShape['quad'].score.toFixed(2));
     if (shapeParts.length > 1) lines.push('by shape: ' + shapeParts.join(' · '));
-    var featBase = auto.featBaseScore != null ? { label: auto.featBaseLabel, score: auto.featBaseScore } : null;
-    var featProbes = [];
-    for (var fi = 0; fi < auto.evals.length; fi++) {
-      if (auto.evals[fi].feature) featProbes.push(auto.evals[fi]);
-    }
-    if (featProbes.length && featBase) {
-      lines.push('add-ons (1 round each, on top of ' + featBase.label + ' at ' + featBase.score.toFixed(2) + '):');
-      for (var fj = 0; fj < featProbes.length; fj++) {
-        var fe = featProbes[fj];
-        var pct = featBase.score ? (fe.score - featBase.score) / featBase.score * 100 : 0;
-        var sign = pct > 0 ? '+' : '';
-        lines.push('  ' + (fe.featureLabel || fe.label) + ' — ' + fe.score.toFixed(2) + ' vs ' + featBase.score.toFixed(2) + ' (' + sign + pct.toFixed(1) + '%)');
-      }
-    }
     if (evals.length > 1 && best.score > 0) {
       var gap = (best.score - evals[1].score) / best.score * 100;
       if (gap < 5) lines.push('note: top 2 within ' + Math.max(1, Math.round(gap)) + '% — essentially a tie (run-to-run noise)');
     }
-    var searchCount = auto.evals.length - featProbes.length;
     var roundsWord = auto.rounds + (auto.rounds === 1 ? ' round' : ' rounds');
-    var tried = featProbes.length
-      ? (searchCount + ' search settings × ' + roundsWord + ' + ' + featProbes.length + ' add-on probes × 1 round')
-      : (searchCount + ' settings × ' + roundsWord);
-    lines.push('tried ' + tried + ' × ' + auto.cfg.perRun + ' targets (' + auto.cfg.size + ' px targets, ' + auto.cfg.spacing + ' distances)');
+    lines.push('tried ' + auto.evals.length + ' settings × ' + roundsWord + ' × ' + auto.cfg.perRun + ' targets (' + auto.cfg.size + ' px targets, ' + auto.cfg.spacing + ' distances)');
     lines.push('ranking (score = bits/s adjusted for misses & overshoot):');
     for (var i = 0; i < Math.min(5, evals.length); i++) {
       var oo = overshootPct(evals[i].stats);
@@ -1114,8 +1007,8 @@
   function rematchCandidates() {
     var out = [], seenSig = {};
     function add(tag, label, p) {
-      var ks = ['model', 'tauMs', 'glideStrength', 'accelStrength', 'accel', 'accelCurve', 'glideFloor', 'glideCap',
-        'glideDivisor', 'staleMs', 'accelFloor', 'accelRange', 'accelMax', 'speed', 'glide', 'prec', 'velWindow', 'euro'], s = '';
+      var ks = ['model', 'tauMs', 'glideStrength', 'accelStrength', 'accel', 'glideFloor', 'glideCap',
+        'glideDivisor', 'staleMs', 'accelFloor', 'accelRange', 'accelMax', 'speed', 'glide'], s = '';
       for (var q = 0; q < ks.length; q++) s += p[ks[q]] + ',';
       if (seenSig[s]) return;
       seenSig[s] = 1;
@@ -1124,11 +1017,7 @@
     if (auto && auto.evals.length) {
       var ranked = auto.evals.slice().sort(function (a, b) { return b.score - a.score; });
       add('best', '★ Best — ' + ranked[0].label, Object.assign({}, ranked[0].P));
-      for (var i = 1; i < ranked.length; i++) {
-        if (ranked[i].feature) continue;              // add-on probes are not candidate settings
-        add('eval' + i, 'Runner-up — ' + ranked[i].label, Object.assign({}, ranked[i].P));
-        break;
-      }
+      if (ranked.length > 1) add('eval1', 'Runner-up — ' + ranked[1].label, Object.assign({}, ranked[1].P));
       add('base', 'Baseline — ' + auto.evals[0].label, Object.assign({}, auto.evals[0].P));
     }
     var pr = Object.assign({}, DEF, PRESETS[2].v);
@@ -1608,7 +1497,7 @@
       els[k] = el;
       (function (key) {
         el.addEventListener('input', function () {
-          P[key] = key === 'speed' ? parseFloat(el.value) : (key === 'accelMax' || key === 'euroBeta' ? parseFloat(el.value) : Number(el.value));
+          P[key] = key === 'speed' ? parseFloat(el.value) : (key === 'accelMax' ? parseFloat(el.value) : Number(el.value));
           onChange(key);
         });
       })(k);
@@ -1616,7 +1505,7 @@
     var modelEl = document.getElementById('p_model');
     els.model = modelEl;
     modelEl.addEventListener('change', function () { P.model = modelEl.value; onChange('model'); });
-    var keysB = ['accel', 'glide', 'prec', 'euro'];
+    var keysB = ['accel', 'glide'];
     for (var i = 0; i < keysB.length; i++) {
       var b = document.getElementById('p_' + keysB[i]);
       if (!b) continue;
@@ -1636,7 +1525,7 @@
       var k = rev[key];
       if (!k) return;
       if (k === 'model') P.model = val;
-      else if (k === 'accel' || k === 'glide' || k === 'prec' || k === 'euro') P[k] = val === '1' ? 1 : 0;
+      else if (k === 'accel' || k === 'glide') P[k] = val === '1' ? 1 : 0;
       else if (isFinite(parseFloat(val))) P[k] = parseFloat(val);
     });
     return true;
@@ -1664,10 +1553,7 @@
       ', glideCap=' + P.glideCap + ', glideDivisor=' + P.glideDivisor +
       ', staleMs=' + P.staleMs + ', accelFloor=' + P.accelFloor + ', accelRange=' + P.accelRange +
       ', accelMax=' + P.accelMax + ', attackMs=' + P.attackMs + ', releaseMs=' + P.releaseMs +
-      ', speedCap=' + P.speedCap + ', pauseMs=' + P.pauseMs + ', tauMs=' + P.tauMs + ', expMin=' + P.expMin +
-      ', prec=' + P.prec + '/' + P.precGain + '@' + P.precRamp +
-      ', accelCurve=' + P.accelCurve +
-      ', velWindow=' + P.velWindow + ', euro=' + P.euro + '/' + P.euroFc + '/' + P.euroBeta;
+      ', speedCap=' + P.speedCap + ', pauseMs=' + P.pauseMs + ', tauMs=' + P.tauMs + ', expMin=' + P.expMin;
   }
   function copyText(t, btn) {
     var done = function () { if (btn) { var o = btn.textContent; btn.textContent = 'Copied'; setTimeout(function () { btn.textContent = o; }, 1200); } };

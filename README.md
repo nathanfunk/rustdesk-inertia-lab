@@ -38,17 +38,6 @@ so a shared link reproduces exact parameters.
     shrinks when a full pass finds nothing better). If the best result sits at the **top of the glide
     range**, the search doubles the range (τ up to 3200 ms, twice) and keeps going rather than stopping
     at the ceiling.
-  - **Add-on probes** — after the two glide-shape phases the search tests five boundary knobs of the
-    winning shape one at a time on top of the best setting (1 round each): **linear accel ramp**
-    (libinput's linear profile instead of the smoothstep ramp: `ac=1`), **glide cap 3000 px/s** (was 1500,
-    so the hardest flicks can glide further), **pause tolerance 90 ms** (was 55, still starts a glide when
-    the lift comes a little after the movement), **accel starts at 90 px/s** (was 180), **glide floor
-    450 px/s** (was 650, more gentle swipes glide). A probe is skipped when it is a no-op for the base.
-    (Batch 1 mechanisms — slow-speed precision gain, flick velocity tracker 80 ms, 1€ adaptive smoothing,
-    pointer speed ×1.25 — were probed in the field and all lost or tied, so they are off by default; the
-    params `pr/pg/pw`, `vw`, `eu/ef/eb` remain. Sources: libinput pointer acceleration docs
-    https://wayland.freedesktop.org/libinput/doc/latest/pointer-acceleration.html; 1€ filter
-    https://gery.casiez.net/publications/CHI2012-casiez.pdf.)
   - **Rematch (noise check)** — on the *Autotune complete* card, **Rematch — A/B test** compares two
     settings head to head: pick A and B (best, runner-up, baseline, PR #17207 defaults, current) and 4–10
     rounds per setting (default 8 = 64 targets each). Rounds alternate A, B, A, B… in one session so
@@ -67,10 +56,9 @@ so a shared link reproduces exact parameters.
     Live metrics per round also include median time, misses/100, overshoot, path efficiency
     (distance travelled ÷ straight-line distance) and swipes per target.
   - **Finish**: best settings are applied to the pointer; a card lists every setting tried, ranked.
-    **Copy summary** produces a Discord-sized text block (~1500 chars, under the 2000 limit): best line,
-    baseline line, per-shape best, add-on probe lines when run, test design, top-5 ranking, and the share
-    link. From that card **Rematch — A/B test** (below) can start a paired retest. `Copy report` has the
-    long-form data.
+    **Copy summary** produces a Discord-sized text block (~1000 chars): best line, baseline line,
+    per-shape best, test design, top-5 ranking, and the share link. From that card **Rematch — A/B test**
+    (below) can start a paired retest. `Copy report` has the long-form data.
 - **Progress + scoreboard** — while a round is live a pill at the top of the screen shows
   `Setting 3 · round 1/2 · Target 4 of 8` with a progress bar. Every finished round is added to a
   per-setting scoreboard (localStorage, persists across sessions): rounds, avg bits/s, median time,
