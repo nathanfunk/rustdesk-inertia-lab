@@ -128,9 +128,11 @@
         <span class="meter" aria-hidden="true"><i id="roBar"></i></span>
       </div>
 
-      <p class="intro">A playground for tuning "flick → glide" pointer motion, modelled on the RustDesk proposal
-        (<a href="https://github.com/rustdesk/rustdesk/pull/17207" target="_blank" rel="noopener">PR #17207</a>,
-         discussed in <a href="https://github.com/rustdesk/rustdesk/discussions/14201" target="_blank" rel="noopener">#14201</a>).
+      <p class="intro"><b>Try it:</b> press <b>Start autotune</b> — it walks you through a few quick rounds across
+        both glide shapes (an exponential iOS-style decay and the fixed-duration quad glide), says what it's
+        about to test, then shows your best settings and a <b>Copy summary</b> you can paste in the discussion.
+        It models the RustDesk proposal (<a href="https://github.com/rustdesk/rustdesk/pull/17207" target="_blank" rel="noopener">PR #17207</a>,
+        discussed in <a href="https://github.com/rustdesk/rustdesk/discussions/14201" target="_blank" rel="noopener">#14201</a>).
         Everything runs locally in your browser; the settings live in the URL.</p>
     </div>
 
@@ -716,10 +718,21 @@
   var auto = null;               // active autotune session
   var AUTO_KEY = 'rd_pointer_inertia_autotune_v1';
   var lastAutoSummary = null;    // compact text from the last completed autotune
+  var AUTO_PHASE_BUDGET = 6;     // settings evaluated per shape phase (baseline counts as 1)
 
+  function autoFamilyBase(model) {
+    // canonical base per family: exp = iOS .fast (PRESETS[0]), quad = PR #17207 as proposed (PRESETS[2])
+    return Object.assign({}, DEF, PRESETS[model === 'quad' ? 2 : 0].v);
+  }
+  function autoDefaultRange(model) {
+    return model === 'exp' ? { lo: 40, hi: 400 } : { lo: 100, hi: 800 };
+  }
+  function autoPhaseLabel(model) {
+    return model === 'quad' ? 'the fixed-duration (quad) shape from PR #17207' : 'the exponential (iOS-style) shape';
+  }
   function autoRanges(model) {
     if (auto && auto.model === model && auto.glideHi) return { lo: auto.glideLo, hi: auto.glideHi };
-    return model === 'exp' ? { lo: 40, hi: 400 } : { lo: 100, hi: 800 };
+    return autoDefaultRange(model);
   }
   function autoUFromP(p, model) {
     var rg = autoRanges(model);
@@ -745,7 +758,7 @@
     p.accel = st >= 5 ? 1 : 0;
     return p;
   }
-  // if the best result sits on the top of the glide range, widen the range and keep going
+  // if the best result sits on the top of the glide range, widen the range and keep going (per phase)
   function autoExtendHi() {
     var maxHi = auto.model === 'exp' ? 3200 : 4000;
     if (auto.extensions >= 2 || auto.glideHi >= maxHi) return false;
@@ -753,9 +766,10 @@
     auto.glideHi = Math.min(maxHi, auto.glideHi * 2);
     auto.extensions++;
     var ratio = Math.log(oldHi / auto.glideLo) / Math.log(auto.glideHi / auto.glideLo);
-    auto.evals.forEach(function (e) { e.u[0] = e.u[0] * ratio; });
-    auto.cur.u[0] = auto.cur.u[0] * ratio;
+    auto.evals.forEach(function (e) { if (e.model === auto.model) e.u[0] = e.u[0] * ratio; });
+    if (auto.cur) auto.cur.u[0] = auto.cur.u[0] * ratio;
     auto.dim = 0; auto.sgn = 1; auto.improvedSinceShrink = true;
+    auto.phaseBudget += 2;
     auto.maxTrials += 2;
     return true;
   }
@@ -769,8 +783,9 @@
   }
   function autoSeen(u) {
     for (var i = 0; i < auto.evals.length; i++) {
-      var e = auto.evals[i].u;
-      if (Math.hypot(e[0] - u[0], e[1] - u[1]) < 0.02) return true;
+      var e = auto.evals[i];
+      if (e.model !== auto.model) continue;
+      if (Math.hypot(e.u[0] - u[0], e.u[1] - u[1]) < 0.02) return true;
     }
     return false;
   }
@@ -778,8 +793,9 @@
     if (auto.improvedSinceShrink) auto.improvedSinceShrink = false;
     else auto.step *= 0.5;
   }
-  // compass search: probe ±step along glide time / acceleration from the best point
+  // compass search: probe ±step along glide time / acceleration from the best point (current phase)
   function autoNextProbe() {
+    if (!auto.best) return null;
     for (var guard = 0; guard < 16; guard++) {
       if (auto.step < 0.06) return null;
       var dim = auto.dim, sgn = auto.sgn;
@@ -799,7 +815,7 @@
   function autoStandingsHtml() {
     if (!auto.evals.length) return '';
     var s = auto.evals.slice().sort(function (a, b) { return b.score - a.score; });
-    var out = '<b>Standings so far</b><br>';
+    var out = '<b>Standings so far (both shapes)</b><br>';
     for (var i = 0; i < Math.min(4, s.length); i++) {
       var e = s[i];
       out += (i === 0 ? '★ ' : '') + esc(e.label) + ' — score ' + e.score.toFixed(2) +
@@ -836,6 +852,24 @@
     startRun(null, c.label);
     updateResults();
   }
+  function autoBeginPhase2() {
+    var other = auto.startModel === 'exp' ? 'quad' : 'exp';
+    auto.phase = 2;
+    auto.model = other;
+    auto.base = autoFamilyBase(other);
+    auto.best = null;
+    auto.step = 0.35;
+    auto.dim = 0; auto.sgn = 1; auto.improvedSinceShrink = false;
+    auto.extensions = 0;
+    auto.phaseCount = 0;
+    auto.phaseBudget = AUTO_PHASE_BUDGET;
+    var rg = autoDefaultRange(other);
+    auto.glideLo = rg.lo; auto.glideHi = rg.hi;
+    auto.maxTrials = auto.evals.length + auto.phaseBudget;
+    var baseP = Object.assign({}, auto.base);
+    proposeCandidate({ u: autoUFromP(baseP, other), P: baseP, label: cfgLabel(baseP),
+      reason: 'trying the other glide shape — ' + autoPhaseLabel(other) + ' (canonical starting point)' });
+  }
   function autoRoundDone() {
     run = null;
     var c = auto.cur;
@@ -843,8 +877,9 @@
     c.results.push(rec);
     if (c.results.length < c.target) { showAutoCard(); return; }
     var agg = combinedStats(c.results);
-    var ev = { u: c.u.slice(), P: Object.assign({}, c.P), label: c.label, score: autoScore(agg), stats: agg, rounds: c.results.length };
+    var ev = { u: c.u.slice(), P: Object.assign({}, c.P), label: c.label, score: autoScore(agg), stats: agg, rounds: c.results.length, model: auto.model };
     auto.evals.push(ev);
+    auto.phaseCount++;
     var prevBest = auto.best ? auto.best.score : -Infinity;
     if (!auto.best) {
       auto.best = ev;
@@ -854,9 +889,15 @@
       auto.dim = 0; auto.sgn = 1;
     }
     if (auto.best && auto.best.u && auto.best.u[0] > 0.995) autoExtendHi();   // best is on the top edge → widen the range
-    if (auto.evals.length >= auto.maxTrials) { finishAutotune(); return; }
+    if (auto.phaseCount >= auto.phaseBudget) {
+      if (auto.phase === 1) { autoBeginPhase2(); return; }
+      finishAutotune(); return;
+    }
     var next = autoNextProbe();
-    if (!next) { finishAutotune(); return; }
+    if (!next) {
+      if (auto.phase === 1) { autoBeginPhase2(); return; }
+      finishAutotune(); return;
+    }
     proposeCandidate(next);
   }
   function autoSummaryText() {
@@ -872,11 +913,20 @@
       lines.push('baseline: ' + base.label + ' — score ' + base.score.toFixed(2) +
         ' · ' + (isFinite(base.stats.throughput) ? base.stats.throughput.toFixed(1) + ' bits/s' : '—'));
     }
+    var byShape = {};
+    for (var bi = 0; bi < evals.length; bi++) {
+      var em = evals[bi].model || (evals[bi].P && evals[bi].P.model) || '?';
+      if (!byShape[em]) byShape[em] = evals[bi];
+    }
+    var shapeParts = [];
+    if (byShape['exp']) shapeParts.push('exp — ' + byShape['exp'].label + ' ' + byShape['exp'].score.toFixed(2));
+    if (byShape['quad']) shapeParts.push('quad — ' + byShape['quad'].label + ' ' + byShape['quad'].score.toFixed(2));
+    if (shapeParts.length > 1) lines.push('by shape: ' + shapeParts.join(' · '));
     if (evals.length > 1 && best.score > 0) {
       var gap = (best.score - evals[1].score) / best.score * 100;
       if (gap < 5) lines.push('note: top 2 within ' + Math.max(1, Math.round(gap)) + '% — essentially a tie (run-to-run noise)');
     }
-    lines.push('tried ' + auto.evals.length + ' settings × ' + auto.rounds + (auto.rounds === 1 ? ' round' : ' rounds') + ' × ' + auto.cfg.perRun + ' targets (' +
+    lines.push('tried ' + auto.evals.length + ' settings (' + (shapeParts.length > 1 ? 'both shapes' : 'one shape') + ') × ' + auto.rounds + (auto.rounds === 1 ? ' round' : ' rounds') + ' × ' + auto.cfg.perRun + ' targets (' +
       auto.cfg.size + ' px targets, ' + auto.cfg.spacing + ' distances)');
     lines.push('ranking (score = bits/s adjusted for misses & overshoot):');
     for (var i = 0; i < Math.min(5, evals.length); i++) {
@@ -903,7 +953,7 @@
     var html = '<b>Best: ' + esc(best.label) + '</b> — score ' + best.score.toFixed(2) +
       (isFinite(best.stats.throughput) ? ' · ' + best.stats.throughput.toFixed(1) + ' bits/s' : '') +
       (isFinite(best.stats.medianTime) ? ' · median ' + best.stats.medianTime.toFixed(2) + ' s' : '') +
-      '<br><br><b>Settings tried</b><br>';
+      '<br><br><b>Settings tried (both shapes, ranked together)</b><br>';
     for (var i = 0; i < evals.length; i++) {
       html += (i === 0 ? '★ ' : '') + esc(evals[i].label) + ' — ' + evals[i].score.toFixed(2) + '<br>';
     }
@@ -927,18 +977,20 @@
     if (!P.glide) P.glide = 1;
     var model = P.model === 'quad' ? 'quad' : 'exp';
     P.model = model;
+    var rg = autoDefaultRange(model);
     auto = {
-      active: true, roundActive: false, model: model,
+      active: true, roundActive: false, model: model, startModel: model,
       base: Object.assign({}, P),
       cfg: drillCfg(), rounds: Number(document.getElementById('d_autoRounds').value) || 2,
-      maxTrials: 8, evals: [], best: null, step: 0.35,
-      glideLo: model === 'exp' ? 40 : 100, glideHi: model === 'exp' ? 400 : 800, extensions: 0,
+      phase: 1, phaseCount: 0, phaseBudget: AUTO_PHASE_BUDGET,
+      maxTrials: AUTO_PHASE_BUDGET * 2, evals: [], best: null, step: 0.35,
+      glideLo: rg.lo, glideHi: rg.hi, extensions: 0,
       dim: 0, sgn: 1, improvedSinceShrink: false,
       cur: null, summaryText: null
     };
     updateAutoButton();
     document.getElementById('reportBox').style.display = 'none';
-    proposeCandidate({ u: autoUFromP(P, model), P: Object.assign({}, P), label: cfgLabel(P), reason: 'your current settings (baseline)' });
+    proposeCandidate({ u: autoUFromP(P, model), P: Object.assign({}, P), label: cfgLabel(P), reason: 'your current settings (baseline, ' + model + ' shape)' });
   }
   function compactSummaryText() {
     if (lastAutoSummary) return lastAutoSummary;

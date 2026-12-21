@@ -30,10 +30,12 @@ so a shared link reproduces exact parameters.
   1–3 rounds per setting.
   - **Adaptive search**: a compass/pattern search over *glide time* (log-scaled: exp τ 40–400 ms or quad
     T 100–800 ms) and *acceleration strength* (0–100 %, 0 = off), starting from your current settings as
-    the baseline. After each setting it re-evaluates and probes ±step along each axis from the best point
-    found so far (step shrinks when a full pass finds nothing better), for at most 8 settings. If the best
-    result sits at the **top of the glide range**, the search doubles the range (τ up to 1600 ms, twice)
-    and keeps going rather than stopping at the ceiling.
+    the baseline. One run searches **both glide shapes automatically** (the starting family's phase first,
+    then the other family from its canonical base) — about 6 settings per shape, ranked together. After
+    each setting it probes ±step along each axis from the best point found so far in that phase (step
+    shrinks when a full pass finds nothing better). If the best result sits at the **top of the glide
+    range**, the search doubles the range (τ up to 3200 ms, twice) and keeps going rather than stopping
+    at the ceiling.
   - **Always tells you first**: before every round a card over the screen names the exact setting
     (e.g. `exp τ 149 ms · no accel`), whether it's your baseline or "testing a longer glide / more
     acceleration than the best so far (…)", and waits for **Start round**. **Stop autotune** ends the
