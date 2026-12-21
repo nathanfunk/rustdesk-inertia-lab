@@ -103,6 +103,7 @@
             <div class="ovbody" id="ovBody"></div>
             <div class="ovbtns">
               <button class="btn good" id="ovContinue" style="display:none">Continue</button>
+              <button class="btn" id="ovAlt" style="display:none"></button>
               <button class="btn" id="ovClose">Close</button>
               <button class="btn" id="ovClear" style="display:none">Clear scores</button>
             </div>
@@ -111,7 +112,8 @@
       </div>
 
       <div class="padbar">
-        <button class="btn good" id="btnDrill">Start next-up drill</button>
+        <button class="btn good" id="btnAuto">Start autotune</button>
+        <button class="btn" id="btnSummary">Copy summary</button>
         <button class="btn" id="btnScores">Scores</button>
         <button class="btn" id="btnClick">Click at pointer</button>
         <button class="btn" id="btnReset">Reset pointer</button>
@@ -137,7 +139,7 @@
       <div class="presets" id="presets"></div>
 
       <fieldset>
-        <legend>Next-up drill (Fitts)</legend>
+        <legend>Autotune — find your best settings</legend>
         <div class="row">
           <label for="d_size">Target diameter</label>
           <select id="d_size">
@@ -155,16 +157,21 @@
           </select>
         </div>
         <div class="row">
-          <label for="d_perRun">Targets per run</label>
-          <select id="d_perRun">
-            <option value="8">8</option>
-            <option value="12" selected>12</option>
+          <label for="d_autoTargets">Targets per round</label>
+          <select id="d_autoTargets">
+            <option value="8" selected>8</option>
+            <option value="12">12</option>
             <option value="16">16</option>
           </select>
         </div>
-        <div class="row"><label for="d_compare">Blind A/B compare</label><input id="d_compare" type="checkbox"><output></output></div>
-        <div class="row" id="rowAB" style="display:none"><label for="d_presetA">A preset</label><select id="d_presetA"></select></div>
-        <div class="row" id="rowAB2" style="display:none"><label for="d_presetB">B preset</label><select id="d_presetB"></select></div>
+        <div class="row">
+          <label for="d_autoRounds">Rounds per setting</label>
+          <select id="d_autoRounds">
+            <option value="1">1</option>
+            <option value="2" selected>2</option>
+            <option value="3">3</option>
+          </select>
+        </div>
       </fieldset>
 
       <fieldset>
@@ -247,7 +254,7 @@
       <code>remote px = CSS px × remoteWidth / displayedWidth × pointer speed</code> maps them to the 1920×1080 screen.</p>
     <p>Reference curves: iOS UIScrollView deceleration <code>.normal = 0.998/ms</code> (τ = 499.5 ms),
       <code>.fast = 0.99/ms</code> (τ = 99.5 ms); Android OverScroller spline K = ln(0.78)/ln(0.9) ≈ 2.36.
-      Nothing is uploaded or logged. Share a settings link (URL) plus the next-up drill numbers in the discussion.</p>
+      Nothing is uploaded or logged. Share a settings link (URL) plus the autotune summary (Copy summary) in the discussion.</p>
   </footer>
 </div>
 
@@ -460,10 +467,7 @@
     return {
       size: Number(document.getElementById('d_size').value),
       spacing: document.getElementById('d_spacing').value,
-      perRun: Number(document.getElementById('d_perRun').value),
-      compare: document.getElementById('d_compare').checked,
-      presetA: Number(document.getElementById('d_presetA').value),
-      presetB: Number(document.getElementById('d_presetB').value)
+      perRun: Number(document.getElementById('d_autoTargets').value)
     };
   }
 
@@ -515,25 +519,9 @@
     }
   }
 
-  function startDrill() {
-    var cfg = drillCfg();
-    drill = { cfg: cfg, index: 0, runs: [], done: false, waiting: false, compare: cfg.compare };
-    drill.plan = cfg.compare ? [cfg.presetA, cfg.presetB, cfg.presetB, cfg.presetA] : [null];
-    document.getElementById('results').style.display = 'block';
-    document.getElementById('reportBox').style.display = 'none';
-    nextRunInPlan();
-  }
-
-  function nextRunInPlan() {
-    if (drill.index >= drill.plan.length) { finishDrill(); return; }
-    var pi = drill.plan[drill.index];
-    if (pi !== null) { resetP(Object.assign({}, DEF, PRESETS[pi].v)); pushURL(); syncUI(); }
-    startRun(pi);
-  }
-
-  function startRun(presetIndex) {
+  function startRun(presetIndex, labelOverride) {
     var R = drill.cfg.size / 2;
-    var label = presetIndex === null ? currentConfigLabel() : PRESETS[presetIndex].name;
+    var label = labelOverride || (presetIndex === null ? currentConfigLabel() : PRESETS[presetIndex].name);
     run = {
       R: R, targets: drill.cfg.perRun, hits: 0, misses: 0, label: label,
       times: [], ids: [], overshoot: 0, pathRatios: [], swipes: 0, swipesThis: 0,
@@ -545,7 +533,6 @@
     beginTarget(first);
     overlayHide();
     updateResults();
-    updateDrillButton();
   }
 
   function recordRun() {
@@ -563,23 +550,13 @@
     recordRun();
     run.done = true; run.target = null; run.ghost = null;
     drill.index++;
-    if (drill.index < drill.plan.length) {
-      drill.waiting = true;
-      updateResults();
-      overlayShow('Run ' + drill.index + ' of ' + drill.plan.length + ' complete',
-        fmtStats(statsOf(drill.runs[drill.runs.length - 1])) +
-        '<br><br>Press <b>Continue</b> for run ' + (drill.index + 1) + ' of ' + drill.plan.length + '.',
-        { continue: true });
-    } else {
-      drill.done = true;
-      run = null;
-      updateResults();
-      showDoneOverlay();
+    drill.done = true;
+    if (auto && auto.roundActive) {
+      auto.roundActive = false;
+      autoRoundDone();
     }
-    updateDrillButton();
+    updateResults();
   }
-
-  function finishDrill() { drill.done = true; run = null; updateResults(); updateDrillButton(); }
 
   function statsOf(rec) {
     var med = median(rec.times), id = mean(rec.ids), clicks = rec.hits + rec.misses;
@@ -608,27 +585,15 @@
     });
     return statsOf(c);
   }
-  function compareStats() {
-    var a = drill.plan[0], b = drill.plan[1];
-    var ra = drill.runs.filter(function (r) { return r.presetIndex === a; });
-    var rb = drill.runs.filter(function (r) { return r.presetIndex === b; });
-    return {
-      a: combinedStats(ra), b: combinedStats(rb),
-      nameA: (a === null ? 'current settings' : PRESETS[a].name),
-      nameB: (b === null ? 'current settings' : PRESETS[b].name)
-    };
-  }
-
-  function updateDrillButton() {
-    var b = document.getElementById('btnDrill');
-    b.textContent = drill ? (drill.waiting ? 'Continue' : (drill.done ? 'Start drill' : 'Restart drill')) : 'Start next-up drill';
+  function updateAutoButton() {
+    document.getElementById('btnAuto').textContent = (auto && auto.active) ? 'Stop autotune' : 'Start autotune';
   }
 
   function updateProgress() {
     var el = document.getElementById('drillProg');
-    if (!run || run.done || !drill || drill.done || drill.waiting) { el.style.display = 'none'; return; }
+    if (!run || run.done || !drill || drill.done) { el.style.display = 'none'; return; }
     el.style.display = 'flex';
-    var txt = (drill.plan.length > 1 ? 'Run ' + (drill.index + 1) + '/' + drill.plan.length + ' · ' : '') +
+    var txt = (auto && auto.active && auto.cur ? 'Setting ' + (auto.evals.length + 1) + ' · round ' + (auto.cur.results.length + 1) + '/' + auto.cur.target + ' · ' : '') +
       'Target ' + Math.min(run.hits + 1, run.targets) + ' of ' + run.targets;
     document.getElementById('drillProgText').textContent = txt;
     var pct = Math.round(run.hits / run.targets * 100);
@@ -640,23 +605,13 @@
     var box = document.getElementById('results');
     if (!drill) { box.style.display = 'none'; return; }
     box.style.display = 'block';
-    var total = drill.plan.length, html;
-    if (drill.done) {
-      if (total === 1) {
-        html = '<b>Drill complete.</b><br>' + esc(fmtStats(statsOf(drill.runs[0])));
-      } else {
-        var cmp = compareStats();
-        html = '<b>Comparison complete.</b><br>' +
-          'A — ' + esc(cmp.nameA) + ': ' + esc(fmtStats(cmp.a)) + '<br>' +
-          'B — ' + esc(cmp.nameB) + ': ' + esc(fmtStats(cmp.b));
-      }
-    } else if (drill.waiting) {
-      html = 'Run <b>' + drill.index + ' of ' + total + '</b> done — press <b>Continue</b> for run ' + (drill.index + 1) + ' of ' + total + '.';
-    } else if (run && !run.done) {
-      html = 'Run ' + (drill.index + 1) + ' of ' + total + ' — target <b>' + (run.hits + 1) + '/' + run.targets +
-        '</b><br><small>Click the solid ring; the dashed ring is the next target.</small>';
-    } else {
-      html = '';
+    var html = '';
+    var last = drill.runs.length ? drill.runs[drill.runs.length - 1] : null;
+    if (run && !run.done) {
+      html = '<b>' + esc(run.label) + '</b> — target <b>' + (run.hits + 1) + '/' + run.targets + '</b>' +
+        '<br><small>Click the solid ring; the dashed ring is the next target.</small>';
+    } else if (last) {
+      html = '<b>' + esc(last.presetName) + '</b> — ' + esc(fmtStats(statsOf(last)));
     }
     box.innerHTML = html;
   }
@@ -671,19 +626,26 @@
   function saveScores() {
     try { localStorage.setItem(SCORE_KEY, JSON.stringify(scores)); } catch (e) {}
   }
-  function currentConfigLabel() {
+  function presetNameFor(p) {
     for (var i = 0; i < PRESETS.length; i++) {
       var pv = Object.assign({}, DEF, PRESETS[i].v), ok = true;
       for (var j = 0; j < FIELDS.length; j++) {
         var k = FIELDS[j];
-        if (typeof pv[k] === 'number') { if (Math.abs(pv[k] - P[k]) > 1e-6) { ok = false; break; } }
-        else if (pv[k] !== P[k]) { ok = false; break; }
+        if (typeof pv[k] === 'number') { if (Math.abs(pv[k] - p[k]) > 1e-6) { ok = false; break; } }
+        else if (pv[k] !== p[k]) { ok = false; break; }
       }
       if (ok) return PRESETS[i].name;
     }
-    return 'custom (' + P.model + (P.model === 'exp' ? ' τ' + P.tauMs : (P.model === 'quad' ? ' ' + (P.glideStrength * 10) + 'ms' : '')) +
-      (P.accel ? ', accel ' + P.accelStrength : '') + ')';
+    return null;
   }
+  function cfgLabel(p) {
+    var n = presetNameFor(p);
+    if (n) return n;
+    return (p.model === 'exp' ? 'exp τ ' + p.tauMs + ' ms' : (p.model === 'quad' ? 'quad ' + (p.glideStrength * 10) + ' ms' : p.model)) +
+      (p.accel ? ' · accel ' + p.accelStrength : ' · no accel') +
+      (p.glideFloor ? ' · floor ' + p.glideFloor : '');
+  }
+  function currentConfigLabel() { return cfgLabel(P); }
   function addScore(name, rec) {
     var s = statsOf(rec), e = null;
     for (var i = 0; i < scores.length; i++) if (scores[i].name === name) { e = scores[i]; break; }
@@ -726,13 +688,23 @@
     return out;
   }
 
+  function overlaySetBtn(id, spec) {
+    var b = document.getElementById(id);
+    if (!spec) { b.style.display = 'none'; b.onclick = null; return; }
+    b.style.display = '';
+    b.textContent = spec[0];
+    b.onclick = spec[1];
+  }
   function overlayShow(title, body, opts) {
     opts = opts || {};
     document.getElementById('ovTitle').textContent = title;
     document.getElementById('ovBody').innerHTML = body;
-    document.getElementById('ovContinue').style.display = opts.continue ? '' : 'none';
-    document.getElementById('ovClear').style.display = opts.clear ? '' : 'none';
-    document.getElementById('ovClose').style.display = (opts.close === false) ? 'none' : '';
+    overlaySetBtn('ovContinue', opts.primary || null);
+    overlaySetBtn('ovAlt', opts.alt || null);
+    overlaySetBtn('ovClear', opts.clear ? [opts.clearLabel || 'Clear scores', opts.clearFn || function () { scores = []; saveScores(); showScoresOverlay(); }] : null);
+    var closeB = document.getElementById('ovClose');
+    if (opts.close === false) closeB.style.display = 'none';
+    else { closeB.style.display = ''; closeB.textContent = opts.closeLabel || 'Close'; closeB.onclick = opts.onClose || overlayHide; }
     document.getElementById('stageOverlay').style.display = 'flex';
   }
   function overlayHide() { document.getElementById('stageOverlay').style.display = 'none'; }
@@ -740,17 +712,225 @@
   function showScoresOverlay() {
     overlayShow('Your scores — presets tried in this browser', scoreboardHtml(), { clear: true });
   }
-  function showDoneOverlay() {
-    var total = drill.plan.length, lines;
-    if (total === 1) {
-      lines = fmtStats(statsOf(drill.runs[0]));
+  // ---------- autotune: adaptive parameter search ----------
+  var auto = null;               // active autotune session
+  var AUTO_KEY = 'rd_pointer_inertia_autotune_v1';
+  var lastAutoSummary = null;    // compact text from the last completed autotune
+
+  function autoUFromP(p, model) {
+    var lo = model === 'exp' ? 40 : 100, hi = model === 'exp' ? 400 : 800;
+    var g = model === 'exp' ? p.tauMs : p.glideStrength * 10;
+    var u0 = Math.log(Math.max(g, 1) / lo) / Math.log(hi / lo);
+    var u1 = p.accel ? (p.accelStrength || 0) / 100 : 0;
+    return [u0, clamp(u1, 0, 1)];
+  }
+  function autoPFromU(model, u, baseP) {
+    var p = Object.assign({}, baseP);
+    p.glide = 1;
+    if (model === 'exp') {
+      p.model = 'exp';
+      p.tauMs = Math.round(40 * Math.pow(10, clamp(u[0], 0, 1)) * 2) / 2;
+      p.expMin = baseP.expMin || 20;
     } else {
-      var cmp = compareStats();
-      lines = 'A — ' + esc(cmp.nameA) + ': ' + esc(fmtStats(cmp.a)) + '<br>' +
-              'B — ' + esc(cmp.nameB) + ': ' + esc(fmtStats(cmp.b));
+      p.model = 'quad';
+      p.glideStrength = Math.round(10 * Math.pow(8, clamp(u[0], 0, 1)));
     }
-    overlayShow(total === 1 ? 'Drill complete' : 'Comparison complete',
-      lines + '<br><br><b>Your scores so far</b><br>' + scoreboardHtml(), {});
+    var st = Math.round(clamp(u[1], 0, 1) * 100);
+    p.accelStrength = st;
+    p.accel = st >= 5 ? 1 : 0;
+    return p;
+  }
+  // score: throughput in bits/s, penalised for misses and overshoots
+  function autoScore(s) {
+    if (!isFinite(s.throughput)) return 0;
+    var clicks = s.hits + s.misses;
+    var pass = clicks ? s.hits / clicks : 1;
+    var over = s.hits ? s.overshoot / s.hits : 0;
+    return s.throughput * pass * (1 - 0.15 * Math.min(1, over));
+  }
+  function autoSeen(u) {
+    for (var i = 0; i < auto.evals.length; i++) {
+      var e = auto.evals[i].u;
+      if (Math.hypot(e[0] - u[0], e[1] - u[1]) < 0.02) return true;
+    }
+    return false;
+  }
+  function autoEndPass() {
+    if (auto.improvedSinceShrink) auto.improvedSinceShrink = false;
+    else auto.step *= 0.5;
+  }
+  // compass search: probe ±step along glide time / acceleration from the best point
+  function autoNextProbe() {
+    for (var guard = 0; guard < 16; guard++) {
+      if (auto.step < 0.06) return null;
+      var dim = auto.dim, sgn = auto.sgn;
+      if (sgn < 0) { auto.sgn = 1; auto.dim = (dim + 1) % 2; if (auto.dim === 0) autoEndPass(); }
+      else auto.sgn = -1;
+      if (auto.step < 0.06) return null;
+      var u = auto.best.u.slice();
+      u[dim] = clamp(u[dim] + sgn * auto.step, 0, 1);
+      if (Math.abs(u[dim] - auto.best.u[dim]) < 1e-3) continue;
+      if (autoSeen(u)) continue;
+      var p = autoPFromU(auto.model, u, auto.base);
+      var what = dim === 0 ? (sgn > 0 ? 'a longer glide' : 'a shorter glide') : (sgn > 0 ? 'more acceleration' : 'less acceleration');
+      return { u: u, P: p, label: cfgLabel(p), reason: 'testing ' + what + ' than the best so far (' + auto.best.label + ')' };
+    }
+    return null;
+  }
+  function autoStandingsHtml() {
+    if (!auto.evals.length) return '';
+    var s = auto.evals.slice().sort(function (a, b) { return b.score - a.score; });
+    var out = '<b>Standings so far</b><br>';
+    for (var i = 0; i < Math.min(4, s.length); i++) {
+      var e = s[i];
+      out += (i === 0 ? '★ ' : '') + esc(e.label) + ' — score ' + e.score.toFixed(2) +
+        (isFinite(e.stats.throughput) ? ' · ' + e.stats.throughput.toFixed(1) + ' bits/s' : '') +
+        (isFinite(e.stats.medianTime) ? ' · ' + e.stats.medianTime.toFixed(2) + ' s' : '') + '<br>';
+    }
+    return out;
+  }
+  function showAutoCard() {
+    var c = auto.cur;
+    var body = '<b>' + esc(c.label) + '</b><br><span style="color:#9fb3c8">' + esc(c.reason) + '</span>' +
+      '<br><br>Next: round ' + (c.results.length + 1) + ' of ' + c.target + ' — ' + auto.cfg.perRun + ' targets (' +
+      auto.cfg.size + ' px, ' + auto.cfg.spacing + ' distances).';
+    if (auto.evals.length) body += '<br><br>' + autoStandingsHtml();
+    overlayShow('Autotune · setting ' + (auto.evals.length + 1) + ' of up to ' + auto.maxTrials + ' · round ' + (c.results.length + 1) + '/' + c.target,
+      body, {
+        primary: ['Start round', autoStartRound],
+        alt: ['Stop autotune', stopAutotune],
+        close: false
+      });
+  }
+  function proposeCandidate(c) {
+    auto.cur = { u: c.u, P: c.P, label: c.label, reason: c.reason, results: [], target: auto.rounds };
+    showAutoCard();
+  }
+  function autoStartRound() {
+    overlayHide();
+    var c = auto.cur;
+    resetP(Object.assign({}, c.P));
+    pushURL(); syncUI();
+    drill = { cfg: auto.cfg, index: 0, runs: [], done: false };
+    document.getElementById('reportBox').style.display = 'none';
+    auto.roundActive = true;
+    startRun(null, c.label);
+    updateResults();
+  }
+  function autoRoundDone() {
+    run = null;
+    var c = auto.cur;
+    var rec = drill.runs[drill.runs.length - 1];
+    c.results.push(rec);
+    if (c.results.length < c.target) { showAutoCard(); return; }
+    var agg = combinedStats(c.results);
+    var ev = { u: c.u.slice(), P: Object.assign({}, c.P), label: c.label, score: autoScore(agg), stats: agg, rounds: c.results.length };
+    auto.evals.push(ev);
+    var prevBest = auto.best ? auto.best.score : -Infinity;
+    if (!auto.best) {
+      auto.best = ev;
+    } else if (ev.score > prevBest + Math.max(0.06, 0.03 * Math.abs(prevBest))) {
+      auto.best = ev;
+      auto.improvedSinceShrink = true;
+      auto.dim = 0; auto.sgn = 1;
+    }
+    if (auto.evals.length >= auto.maxTrials) { finishAutotune(); return; }
+    var next = autoNextProbe();
+    if (!next) { finishAutotune(); return; }
+    proposeCandidate(next);
+  }
+  function autoSummaryText() {
+    var evals = auto.evals.slice().sort(function (a, b) { return b.score - a.score; });
+    var best = evals[0], base = auto.evals[0], lines = [];
+    lines.push('RustDesk pointer inertia lab — autotune result');
+    lines.push('best: ' + best.label + ' — score ' + best.score.toFixed(2) +
+      ' · ' + (isFinite(best.stats.throughput) ? best.stats.throughput.toFixed(1) + ' bits/s' : '—') +
+      ' · median ' + (isFinite(best.stats.medianTime) ? best.stats.medianTime.toFixed(2) + ' s' : '—') +
+      ' · misses ' + best.stats.missesPer100.toFixed(0) + '/100' +
+      ' · overshoot ' + (best.stats.hits ? (best.stats.overshoot / best.stats.hits * 100).toFixed(0) + '%' : '0%'));
+    if (base !== best) {
+      lines.push('baseline: ' + base.label + ' — score ' + base.score.toFixed(2) +
+        ' · ' + (isFinite(base.stats.throughput) ? base.stats.throughput.toFixed(1) + ' bits/s' : '—'));
+    }
+    lines.push('tried ' + auto.evals.length + ' settings × ' + auto.rounds + ' rounds × ' + auto.cfg.perRun + ' targets (' +
+      auto.cfg.size + ' px targets, ' + auto.cfg.spacing + ' distances)');
+    lines.push('ranking (score = bits/s adjusted for misses & overshoot):');
+    for (var i = 0; i < Math.min(5, evals.length); i++) {
+      lines.push(' ' + (i + 1) + '. ' + evals[i].label + ' — ' + evals[i].score.toFixed(2) + ' (' + evals[i].stats.throughput.toFixed(1) + ' bits/s)');
+    }
+    lines.push('link: ' + location.href);
+    return lines.join('\n');
+  }
+  function finishAutotune() {
+    auto.active = false;
+    auto.roundActive = false;
+    updateAutoButton();
+    if (auto.best) { resetP(Object.assign({}, auto.best.P)); pushURL(); syncUI(); }
+    auto.summaryText = autoSummaryText();
+    lastAutoSummary = auto.summaryText;
+    try { localStorage.setItem(AUTO_KEY, JSON.stringify({ summary: auto.summaryText, ts: Date.now() })); } catch (e) {}
+    var evals = auto.evals.slice().sort(function (a, b) { return b.score - a.score; });
+    var best = evals[0];
+    var html = '<b>Best: ' + esc(best.label) + '</b> — score ' + best.score.toFixed(2) +
+      (isFinite(best.stats.throughput) ? ' · ' + best.stats.throughput.toFixed(1) + ' bits/s' : '') +
+      (isFinite(best.stats.medianTime) ? ' · median ' + best.stats.medianTime.toFixed(2) + ' s' : '') +
+      '<br><br><b>Settings tried</b><br>';
+    for (var i = 0; i < evals.length; i++) {
+      html += (i === 0 ? '★ ' : '') + esc(evals[i].label) + ' — ' + evals[i].score.toFixed(2) + '<br>';
+    }
+    html += '<br><small>Best settings are applied. Copy summary to share (short enough for Discord).</small>';
+    overlayShow('Autotune complete', html, {
+      primary: ['Copy summary', function (ev) { copyText(lastAutoSummary, ev.target); }]
+    });
+  }
+  function stopAutotune() {
+    if (!auto) { overlayHide(); return; }
+    var best = auto.best;
+    auto = null;
+    if (best) { resetP(Object.assign({}, best.P)); pushURL(); syncUI(); }
+    overlayHide();
+    updateAutoButton();
+  }
+  function startAutotune() {
+    if (drill) { drill = null; run = null; }
+    overlayHide();
+    if (P.model === 'off') { resetP(Object.assign({}, DEF, { model: 'exp', tauMs: 99.5, expMin: 20, accel: 0, glide: 1, glideFloor: 0 })); }
+    if (!P.glide) P.glide = 1;
+    var model = P.model === 'quad' ? 'quad' : 'exp';
+    P.model = model;
+    auto = {
+      active: true, roundActive: false, model: model,
+      base: Object.assign({}, P),
+      cfg: drillCfg(), rounds: Number(document.getElementById('d_autoRounds').value) || 2,
+      maxTrials: 8, evals: [], best: null, step: 0.35,
+      dim: 0, sgn: 1, improvedSinceShrink: false,
+      cur: null, summaryText: null
+    };
+    updateAutoButton();
+    document.getElementById('reportBox').style.display = 'none';
+    proposeCandidate({ u: autoUFromP(P, model), P: Object.assign({}, P), label: cfgLabel(P), reason: 'your current settings (baseline)' });
+  }
+  function compactSummaryText() {
+    if (lastAutoSummary) return lastAutoSummary;
+    var aggs = sortedAggs();
+    if (!aggs.length) return 'No drill results yet — run a drill or Autotune first.';
+    var lines = ['RustDesk pointer inertia lab — my results'];
+    lines.push('device: ' + (navigator.platform || '?') + ' | ' + (navigator.userAgent || '').slice(0, 90));
+    for (var i = 0; i < Math.min(5, aggs.length); i++) {
+      var a = aggs[i];
+      lines.push((i === 0 ? '★ ' : '  ') + a.name + ' — ' + a.rounds + (a.rounds === 1 ? ' round' : ' rounds') + ' · ' +
+        (isFinite(a.throughput) ? a.throughput.toFixed(1) + ' bits/s' : '—') + ' · median ' +
+        (isFinite(a.medianTime) ? a.medianTime.toFixed(2) + ' s' : '—') + ' · misses ' + a.missesPer100.toFixed(0) + '/100');
+    }
+    lines.push('link: ' + location.href);
+    return lines.join('\n');
+  }
+
+  function loadAuto() {
+    try {
+      var o = JSON.parse(localStorage.getItem(AUTO_KEY) || 'null');
+      if (o && o.summary) lastAutoSummary = o.summary;
+    } catch (e) {}
   }
 
   function doClick() {
@@ -1049,9 +1229,8 @@
   }
 
   // ---------- wire up buttons ----------
-  document.getElementById('btnDrill').addEventListener('click', function () {
-    if (drill && drill.waiting) { drill.waiting = false; nextRunInPlan(); return; }
-    startDrill();
+  document.getElementById('btnAuto').addEventListener('click', function () {
+    if (auto && auto.active) stopAutotune(); else startAutotune();
   });
   document.getElementById('btnClick').addEventListener('click', function () { doClick(); });
   document.getElementById('btnReset').addEventListener('click', function () {
@@ -1068,12 +1247,7 @@
     copyText(box.value, e.currentTarget);
   });
   document.getElementById('btnScores').addEventListener('click', function () { showScoresOverlay(); });
-  document.getElementById('ovContinue').addEventListener('click', function () {
-    overlayHide();
-    if (drill && drill.waiting) { drill.waiting = false; nextRunInPlan(); }
-  });
-  document.getElementById('ovClose').addEventListener('click', overlayHide);
-  document.getElementById('ovClear').addEventListener('click', function () { scores = []; saveScores(); showScoresOverlay(); });
+  document.getElementById('btnSummary').addEventListener('click', function (e) { copyText(compactSummaryText(), e.currentTarget); });
   window.addEventListener('keydown', function (e) {
     if (e.code === 'Space' || e.code === 'Enter') {
       if (document.activeElement && /INPUT|SELECT|TEXTAREA|BUTTON/.test(document.activeElement.tagName)) return;
@@ -1131,28 +1305,17 @@
     lines.push('device: ' + (navigator.platform || '?') + ' | ' + (navigator.userAgent || '').slice(0, 140));
     var dl = drillReportLines();
     for (var i = 0; i < dl.length; i++) lines.push(dl[i]);
+    if (lastAutoSummary) { lines.push(''); lines.push('autotune summary:'); lines.push(lastAutoSummary); }
     box.value = lines.join('\n');
   }
 
   function buildDrillUI() {
-    var a = document.getElementById('d_presetA'), b = document.getElementById('d_presetB');
-    PRESETS.forEach(function (pr, i) {
-      a.add(new Option(pr.name, String(i)));
-      b.add(new Option(pr.name, String(i)));
-    });
-    a.value = '0'; b.value = '2';
-    var cb = document.getElementById('d_compare');
-    var toggle = function () {
-      var show = cb.checked ? '' : 'none';
-      document.getElementById('rowAB').style.display = show;
-      document.getElementById('rowAB2').style.display = show;
-    };
-    cb.addEventListener('change', toggle);
-    toggle();
+    // (kept as a no-op hook: autotune uses its own selects created in the HTML)
   }
 
   // ---------- boot ----------
   loadScores();
+  loadAuto();
   buildDrillUI();
   buildControls();
   buildPresets();
@@ -1173,9 +1336,12 @@
     get glide() { return glide ? { kind: glide.kind, T: glide.T, D: glide.D, tau: glide.tau } : null; },
     get drill() { return drill; },
     get run() { return run; },
+    get auto() { return auto; },
     statsOf: statsOf,
     kScale: kScale,
-    startDrill: startDrill, doClick: doClick,
+    doClick: doClick,
+    startAutotune: startAutotune, stopAutotune: stopAutotune,
+    autoStartRound: autoStartRound, compactSummaryText: compactSummaryText,
     place: function (x, y) { pointer.x = x; pointer.y = y; },
     paramsLine: paramsLine
   };
