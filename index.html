@@ -717,28 +717,47 @@
   var AUTO_KEY = 'rd_pointer_inertia_autotune_v1';
   var lastAutoSummary = null;    // compact text from the last completed autotune
 
+  function autoRanges(model) {
+    if (auto && auto.model === model && auto.glideHi) return { lo: auto.glideLo, hi: auto.glideHi };
+    return model === 'exp' ? { lo: 40, hi: 400 } : { lo: 100, hi: 800 };
+  }
   function autoUFromP(p, model) {
-    var lo = model === 'exp' ? 40 : 100, hi = model === 'exp' ? 400 : 800;
+    var rg = autoRanges(model);
     var g = model === 'exp' ? p.tauMs : p.glideStrength * 10;
-    var u0 = Math.log(Math.max(g, 1) / lo) / Math.log(hi / lo);
+    var u0 = Math.log(Math.max(g, 1) / rg.lo) / Math.log(rg.hi / rg.lo);
     var u1 = p.accel ? (p.accelStrength || 0) / 100 : 0;
     return [u0, clamp(u1, 0, 1)];
   }
   function autoPFromU(model, u, baseP) {
+    var rg = autoRanges(model);
     var p = Object.assign({}, baseP);
     p.glide = 1;
     if (model === 'exp') {
       p.model = 'exp';
-      p.tauMs = Math.round(40 * Math.pow(10, clamp(u[0], 0, 1)) * 2) / 2;
+      p.tauMs = Math.round(rg.lo * Math.pow(rg.hi / rg.lo, clamp(u[0], 0, 1)) * 2) / 2;
       p.expMin = baseP.expMin || 20;
     } else {
       p.model = 'quad';
-      p.glideStrength = Math.round(10 * Math.pow(8, clamp(u[0], 0, 1)));
+      p.glideStrength = Math.round(10 * Math.pow(rg.hi / rg.lo, clamp(u[0], 0, 1)));
     }
     var st = Math.round(clamp(u[1], 0, 1) * 100);
     p.accelStrength = st;
     p.accel = st >= 5 ? 1 : 0;
     return p;
+  }
+  // if the best result sits on the top of the glide range, widen the range and keep going
+  function autoExtendHi() {
+    var maxHi = auto.model === 'exp' ? 3200 : 4000;
+    if (auto.extensions >= 2 || auto.glideHi >= maxHi) return false;
+    var oldHi = auto.glideHi;
+    auto.glideHi = Math.min(maxHi, auto.glideHi * 2);
+    auto.extensions++;
+    var ratio = Math.log(oldHi / auto.glideLo) / Math.log(auto.glideHi / auto.glideLo);
+    auto.evals.forEach(function (e) { e.u[0] = e.u[0] * ratio; });
+    auto.cur.u[0] = auto.cur.u[0] * ratio;
+    auto.dim = 0; auto.sgn = 1; auto.improvedSinceShrink = true;
+    auto.maxTrials += 2;
+    return true;
   }
   // score: throughput in bits/s, penalised for misses and overshoots
   function autoScore(s) {
@@ -834,6 +853,7 @@
       auto.improvedSinceShrink = true;
       auto.dim = 0; auto.sgn = 1;
     }
+    if (auto.best && auto.best.u && auto.best.u[0] > 0.995) autoExtendHi();   // best is on the top edge → widen the range
     if (auto.evals.length >= auto.maxTrials) { finishAutotune(); return; }
     var next = autoNextProbe();
     if (!next) { finishAutotune(); return; }
@@ -903,6 +923,7 @@
       base: Object.assign({}, P),
       cfg: drillCfg(), rounds: Number(document.getElementById('d_autoRounds').value) || 2,
       maxTrials: 8, evals: [], best: null, step: 0.35,
+      glideLo: model === 'exp' ? 40 : 100, glideHi: model === 'exp' ? 400 : 800, extensions: 0,
       dim: 0, sgn: 1, improvedSinceShrink: false,
       cur: null, summaryText: null
     };
