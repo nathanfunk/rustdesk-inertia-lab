@@ -26,10 +26,10 @@ so a shared link reproduces exact parameters.
 - **Autotune — the interactive game that finds your best settings.** It runs a Fitts-style "next-up"
   target drill: the active target is a solid ring, the *next* target is a dashed ghost (no reaction-time
   hunt — click the solid one and the ghost becomes active; the ring brightens with a halo when the pointer
-  is inside it). A countdown number — targets left to click — is shown on the active target and its ghost
-  (inside the ring when the ring is large enough, otherwise just above it at a fixed readable CSS size);
-  when the active target is the last one there is **no ghost**. Targets: 32/64/128 px remote, distance bands
-  near/mixed/far, 8/12/16 targets per round, 1–3 rounds per setting.
+  is inside it). A small countdown number — targets left to click — is shown on the active target only
+  (inside the ring when it fits, otherwise just above it; ~8–11 CSS px so it stays secondary); the ghost
+  carries no number, and when the active target is the last one there is **no ghost**. Targets: 32/64/128 px
+  remote, distance bands near/mixed/far, 8/12/16 targets per round, 1–3 rounds per setting.
   - **Adaptive search**: a compass/pattern search over *glide time* (log-scaled: exp τ 40–400 ms or quad
     T 100–800 ms) and *acceleration strength* (0–100 %, 0 = off), starting from your current settings as
     the baseline. One run searches **both glide shapes automatically** (the starting family's phase first,

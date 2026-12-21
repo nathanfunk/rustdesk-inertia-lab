@@ -1114,28 +1114,22 @@
       ctx.strokeStyle = rp.c; ctx.globalAlpha = 1 - ra; ctx.lineWidth = 5; ctx.stroke(); ctx.globalAlpha = 1;
     }
 
-    // targets: next-up drill — dashed ghost = next, solid = active; the number = targets left to click
+    // targets: next-up drill — dashed ghost = next, solid = active; small countdown number on the active one
     if (run && !run.done && run.target) {
       var R = run.R;
       var left = run.targets - run.hits;          // includes the active target
-      // number size is ~15 CSS px on any display (the canvas is 1920 px wide, whatever it is shown at)
+      // small, secondary number: ~8-11 CSS px whatever the display (canvas is 1920 px wide)
       var cs = cssWidth() / RW;
-      var fsR = Math.max(18, 15 / Math.max(cs, 0.0001));
-      var fitInside = 2 * R * cs >= 15 * 1.55;
-      var countLabel = function (n, cx, cy, color) {
-        ctx.fillStyle = color;
-        if (fitInside) { ctx.fillText(String(n), cx, cy); return; }
-        var off = R + fsR * 0.72;
-        ctx.fillText(String(n), cx, cy - off - fsR * 0.5 > 0 ? cy - off : cy + off);
-      };
+      var diaCss = 2 * R * cs;
+      var fsCss = Math.min(11, Math.max(8, diaCss * 0.55));
+      var fsR = Math.round(fsCss / Math.max(cs, 0.0001));
       ctx.save();
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.font = 'bold ' + Math.round(fsR) + 'px system-ui, -apple-system, "Segoe UI", sans-serif';
-      ctx.shadowColor = 'rgba(0,0,0,.65)'; ctx.shadowBlur = Math.max(4, fsR * 0.2);
+      ctx.font = 'bold ' + fsR + 'px system-ui, -apple-system, "Segoe UI", sans-serif';
+      ctx.shadowColor = 'rgba(0,0,0,.65)'; ctx.shadowBlur = Math.max(3, fsR * 0.18);
       if (run.ghost) {
         ctx.beginPath(); ctx.arc(run.ghost.x, run.ghost.y, R, 0, Math.PI * 2);
         ctx.setLineDash([12, 12]); ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(74,222,128,0.55)'; ctx.stroke(); ctx.setLineDash([]);
-        if (left > 1) countLabel(left - 1, run.ghost.x, run.ghost.y, 'rgba(187,247,208,0.68)');
       }
       var tg = run.target, pulse = 0.5 + 0.5 * Math.sin(now / 260);
       var over = Math.hypot(pointer.x - tg.x, pointer.y - tg.y) <= R;
@@ -1146,7 +1140,16 @@
         ctx.beginPath(); ctx.arc(tg.x, tg.y, R + 9, 0, Math.PI * 2);
         ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(134,239,172,0.5)'; ctx.stroke();
       }
-      countLabel(left, tg.x, tg.y, over ? '#ffffff' : '#eafff2');
+      // countdown on the active target only (never on the ghost)
+      var text = String(left);
+      var tw = ctx.measureText(text).width;
+      var fits = tw <= 2 * R * 0.88 && fsR <= 2 * R * 0.9;
+      ctx.fillStyle = over ? '#ffffff' : 'rgba(234,255,242,0.92)';
+      if (fits) ctx.fillText(text, tg.x, tg.y);
+      else {
+        var off = R + fsR * 0.85;
+        ctx.fillText(text, tg.x, tg.y - off - fsR * 0.5 > 0 ? tg.y - off : tg.y + off);
+      }
       ctx.restore();
     }
 
