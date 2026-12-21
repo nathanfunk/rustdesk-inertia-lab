@@ -30,6 +30,15 @@
       background: rgba(8, 12, 18, .78); border: 1px solid #2b3644; color: #b9c6d8; font-size: 12px; line-height: 1.35;
       padding: 6px 12px; border-radius: 999px; text-align: center; pointer-events: none; }
   .hint.gone { display: none; }
+  #stageOverlay { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; padding: 12px;
+      background: rgba(4, 8, 12, .38); }
+  .ovcard { max-width: 94%; max-height: 94%; overflow: auto; background: rgba(10, 15, 22, .94); border: 1px solid #33506b;
+      border-radius: 12px; padding: 12px 14px; font-size: 13px; line-height: 1.45; color: var(--txt);
+      cursor: default; box-shadow: 0 10px 40px rgba(0, 0, 0, .5); }
+  .ovcard, .ovcard * { cursor: default; }
+  .ovtitle { font-weight: 700; font-size: 14px; margin-bottom: 6px; }
+  .ovbtns { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  .ovbody > div + div { margin-top: 3px; }
   .padbar { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; align-items: center; }
   .btn { background: var(--panel2); color: var(--txt); border: 1px solid var(--line); border-radius: 8px; padding: 7px 11px; font: inherit; cursor: pointer; }
   .btn:hover { border-color: #48607e; }
@@ -79,10 +88,22 @@
       <div class="deskwrap" id="stage" aria-label="remote screen and trackpad — drag or swipe here to move the pointer">
         <canvas id="desk" width="1920" height="1080"></canvas>
         <div class="hint" id="stageHint">Drag or swipe anywhere here to move the pointer · tap = click</div>
+        <div id="stageOverlay">
+          <div class="ovcard">
+            <div class="ovtitle" id="ovTitle"></div>
+            <div class="ovbody" id="ovBody"></div>
+            <div class="ovbtns">
+              <button class="btn good" id="ovContinue" style="display:none">Continue</button>
+              <button class="btn" id="ovClose">Close</button>
+              <button class="btn" id="ovClear" style="display:none">Clear scores</button>
+            </div>
+          </div>
+        </div>
       </div>
 
       <div class="padbar">
         <button class="btn good" id="btnDrill">Start next-up drill</button>
+        <button class="btn" id="btnScores">Scores</button>
         <button class="btn" id="btnClick">Click at pointer</button>
         <button class="btn" id="btnReset">Reset pointer</button>
         <button class="btn" id="btnLink">Copy share link</button>
@@ -503,8 +524,9 @@
 
   function startRun(presetIndex) {
     var R = drill.cfg.size / 2;
+    var label = presetIndex === null ? currentConfigLabel() : PRESETS[presetIndex].name;
     run = {
-      R: R, targets: drill.cfg.perRun, hits: 0, misses: 0,
+      R: R, targets: drill.cfg.perRun, hits: 0, misses: 0, label: label,
       times: [], ids: [], overshoot: 0, pathRatios: [], swipes: 0, swipesThis: 0,
       target: null, ghost: null, tActive: 0, pMax: 0, pathThis: 0, D: 0, ID: 0, ux: 0, uy: 0,
       done: false, presetIndex: presetIndex
@@ -512,17 +534,20 @@
     var first = candidatePos(null, R, drill.cfg.spacing);
     run.ghost = candidatePos(first, R, drill.cfg.spacing);
     beginTarget(first);
+    overlayHide();
     updateResults();
     updateDrillButton();
   }
 
   function recordRun() {
-    drill.runs.push({
+    var rec = {
       presetIndex: run.presetIndex,
-      presetName: run.presetIndex === null ? 'current settings' : PRESETS[run.presetIndex].name,
+      presetName: run.label,
       times: run.times.slice(), ids: run.ids.slice(), overshoot: run.overshoot,
       misses: run.misses, hits: run.hits, pathRatios: run.pathRatios.slice(), swipes: run.swipes
-    });
+    };
+    drill.runs.push(rec);
+    addScore(rec.presetName, rec);
   }
 
   function finishRun() {
@@ -532,10 +557,15 @@
     if (drill.index < drill.plan.length) {
       drill.waiting = true;
       updateResults();
+      overlayShow('Run ' + drill.index + ' of ' + drill.plan.length + ' complete',
+        fmtStats(statsOf(drill.runs[drill.runs.length - 1])) +
+        '<br><br>Press <b>Continue</b> for run ' + (drill.index + 1) + ' of ' + drill.plan.length + '.',
+        { continue: true });
     } else {
       drill.done = true;
       run = null;
       updateResults();
+      showDoneOverlay();
     }
     updateDrillButton();
   }
@@ -608,6 +638,91 @@
       html = '';
     }
     box.innerHTML = html;
+  }
+
+  // ---------- on-screen results overlay + per-preset scoreboard ----------
+  var SCORE_KEY = 'rd_pointer_inertia_scores_v1';
+  var scores = [];   // [{ name, runs: [{t, tp, misses, hits, os, path, sw}] }]
+
+  function loadScores() {
+    try { scores = JSON.parse(localStorage.getItem(SCORE_KEY) || '[]') || []; } catch (e) { scores = []; }
+  }
+  function saveScores() {
+    try { localStorage.setItem(SCORE_KEY, JSON.stringify(scores)); } catch (e) {}
+  }
+  function currentConfigLabel() {
+    for (var i = 0; i < PRESETS.length; i++) {
+      var pv = Object.assign({}, DEF, PRESETS[i].v), ok = true;
+      for (var j = 0; j < FIELDS.length; j++) {
+        var k = FIELDS[j];
+        if (typeof pv[k] === 'number') { if (Math.abs(pv[k] - P[k]) > 1e-6) { ok = false; break; } }
+        else if (pv[k] !== P[k]) { ok = false; break; }
+      }
+      if (ok) return PRESETS[i].name;
+    }
+    return 'custom (' + P.model + (P.model === 'exp' ? ' τ' + P.tauMs : (P.model === 'quad' ? ' ' + (P.glideStrength * 10) + 'ms' : '')) +
+      (P.accel ? ', accel ' + P.accelStrength : '') + ')';
+  }
+  function addScore(name, rec) {
+    var s = statsOf(rec), e = null;
+    for (var i = 0; i < scores.length; i++) if (scores[i].name === name) { e = scores[i]; break; }
+    if (!e) { e = { name: name, runs: [] }; scores.push(e); }
+    e.runs.push({ t: s.medianTime, tp: s.throughput, misses: s.misses, hits: s.hits,
+                  os: s.overshoot, path: s.pathEfficiency, sw: s.swipesPerTarget });
+    saveScores();
+  }
+  function aggScore(e) {
+    var runs = e.runs, hits = 0, misses = 0, os = 0;
+    runs.forEach(function (r) { hits += r.hits; misses += r.misses; os += r.os; });
+    return {
+      name: e.name, rounds: runs.length, hits: hits,
+      medianTime: median(runs.map(function (r) { return r.t; }).filter(isFinite)),
+      throughput: mean(runs.map(function (r) { return r.tp; }).filter(isFinite)),
+      missesPer100: (hits + misses) ? misses / (hits + misses) * 100 : 0,
+      overshootRate: hits ? os / hits * 100 : 0
+    };
+  }
+  function scoreboardHtml() {
+    if (!scores.length) return 'No rounds yet — finish a drill and it will show up here.';
+    var aggs = scores.map(aggScore).sort(function (a, b) { return (b.throughput || 0) - (a.throughput || 0); });
+    var out = '';
+    for (var i = 0; i < aggs.length; i++) {
+      var a = aggs[i];
+      out += '<div>' + (i === 0 && isFinite(a.throughput) ? '★ ' : '') + '<b>' + esc(a.name) + '</b> — ' +
+        a.rounds + (a.rounds === 1 ? ' round' : ' rounds') +
+        (isFinite(a.throughput) ? ' · ' + a.throughput.toFixed(1) + ' bits/s' : '') +
+        (isFinite(a.medianTime) ? ' · median ' + a.medianTime.toFixed(2) + ' s' : '') +
+        ' · misses ' + a.missesPer100.toFixed(0) + '/100' +
+        ' · overshoot ' + a.overshootRate.toFixed(0) + '%</div>';
+    }
+    return out;
+  }
+
+  function overlayShow(title, body, opts) {
+    opts = opts || {};
+    document.getElementById('ovTitle').textContent = title;
+    document.getElementById('ovBody').innerHTML = body;
+    document.getElementById('ovContinue').style.display = opts.continue ? '' : 'none';
+    document.getElementById('ovClear').style.display = opts.clear ? '' : 'none';
+    document.getElementById('ovClose').style.display = (opts.close === false) ? 'none' : '';
+    document.getElementById('stageOverlay').style.display = 'flex';
+  }
+  function overlayHide() { document.getElementById('stageOverlay').style.display = 'none'; }
+
+  function showScoresOverlay() {
+    overlayShow('Your scores — presets tried in this browser', scoreboardHtml(), { clear: true });
+  }
+  function showDoneOverlay() {
+    var total = drill.plan.length, lines;
+    if (total === 1) {
+      lines = fmtStats(statsOf(drill.runs[0]));
+    } else {
+      var cmp = compareStats();
+      lines = 'A — ' + esc(cmp.nameA) + ': ' + esc(fmtStats(cmp.a)) + '<br>' +
+              'B — ' + esc(cmp.nameB) + ': ' + esc(fmtStats(cmp.b));
+    }
+    overlayShow(total === 1 ? 'Drill complete' : 'Comparison complete',
+      lines + '<br><br><b>Your scores so far</b><br>' + scoreboardHtml(), {});
   }
 
   function doClick() {
@@ -922,6 +1037,13 @@
     box.style.display = 'block';
     copyText(box.value, e.currentTarget);
   });
+  document.getElementById('btnScores').addEventListener('click', function () { showScoresOverlay(); });
+  document.getElementById('ovContinue').addEventListener('click', function () {
+    overlayHide();
+    if (drill && drill.waiting) { drill.waiting = false; nextRunInPlan(); }
+  });
+  document.getElementById('ovClose').addEventListener('click', overlayHide);
+  document.getElementById('ovClear').addEventListener('click', function () { scores = []; saveScores(); showScoresOverlay(); });
   window.addEventListener('keydown', function (e) {
     if (e.code === 'Space' || e.code === 'Enter') {
       if (document.activeElement && /INPUT|SELECT|TEXTAREA|BUTTON/.test(document.activeElement.tagName)) return;
@@ -977,6 +1099,7 @@
   }
 
   // ---------- boot ----------
+  loadScores();
   buildDrillUI();
   buildControls();
   buildPresets();

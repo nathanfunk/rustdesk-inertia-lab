@@ -31,6 +31,12 @@ so a shared link reproduces exact parameters.
   (distance travelled ÷ straight-line distance), swipes per target.
 - **Blind A/B compare** — pick two presets; the drill runs A, B, B, A (8/12/16 targets each), switching
   presets automatically, then reports both aggregated and per-run. `Copy report` includes the runs.
+- **On-screen results + scoreboard** — run results appear as a card over the remote screen (median time,
+  bits/s, misses/100, overshoot, path, swipes), with **Continue** between compare runs. Every finished run
+  is added to a per-preset scoreboard (saved in this browser's localStorage, so it accumulates over rounds
+  and sessions): rounds, avg bits/s, median time, misses/100, overshoot rate, ranked best-first. The
+  **Scores** button shows it any time; Clear scores empties it. Custom slider settings are labelled
+  `custom (…)` and tracked separately from named presets.
 - The screen **is** the trackpad: drag with a mouse or swipe with a finger anywhere on the remote
   screen area; lift to trigger the glide. Tap there (or press Space) to click at the pointer.
   `R` resets the pointer. On phones the stage is taller than the 16:9 picture (letterboxed) so there
