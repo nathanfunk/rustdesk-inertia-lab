@@ -67,8 +67,10 @@ so a shared link reproduces exact parameters.
     Live metrics per round also include median time, misses/100, overshoot, path efficiency
     (distance travelled ÷ straight-line distance) and swipes per target.
   - **Finish**: best settings are applied to the pointer; a card lists every setting tried, ranked.
-    **Copy summary** produces a Discord-sized text block (~800 chars): best line, baseline line,
-    test design, top-5 ranking, and the share link. `Copy report` has the long-form data.
+    **Copy summary** produces a Discord-sized text block (~1500 chars, under the 2000 limit): best line,
+    baseline line, per-shape best, add-on probe lines when run, test design, top-5 ranking, and the share
+    link. From that card **Rematch — A/B test** (below) can start a paired retest. `Copy report` has the
+    long-form data.
 - **Progress + scoreboard** — while a round is live a pill at the top of the screen shows
   `Setting 3 · round 1/2 · Target 4 of 8` with a progress bar. Every finished round is added to a
   per-setting scoreboard (localStorage, persists across sessions): rounds, avg bits/s, median time,
@@ -102,7 +104,8 @@ PR #17207 + gentle glide, PR #17207 glide only, and the no-inertia baseline.
 ## Reporting
 
 After an autotune run, hit **Copy summary** — it produces a short text block (best setting, baseline,
-test design, top-5 ranking, link) sized to fit in a GitHub/Discord comment. **Copy share link** gives a
-URL that reproduces the exact parameters. **Copy report** is the long-form version (every run, per-setting
-aggregates, autotune summary). Include device model and whether you used a phone screen or a laptop
-trackpad.
+test design, top-5 ranking, link) sized to fit in a GitHub/Discord comment. After a rematch, **Copy
+result** gives the paired A/B verdict (mean round scores, 95 % CI, sign test). **Copy share link** gives a
+URL that reproduces the exact parameters. **Copy report** is the long-form version (every run,
+per-setting aggregates, autotune summary). Include device model and whether you used a phone screen or a
+laptop trackpad.
