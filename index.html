@@ -192,7 +192,7 @@
         </div>
         <div class="row" data-model="exp">
           <label for="p_tauMs">τ (decay time)</label>
-          <input id="p_tauMs" type="range" min="30" max="800" step="0.5">
+          <input id="p_tauMs" type="range" min="30" max="3200" step="0.5">
           <output id="o_tauMs"></output>
         </div>
         <div class="row" data-model="exp">
@@ -221,8 +221,8 @@
         <legend>Glide (lift-off inertia)</legend>
         <div class="row"><label for="p_glide">Enabled</label><input id="p_glide" type="checkbox"><output></output></div>
         <div class="row" data-needs="glide" data-model="quad">
-          <label for="p_glideStrength">Duration (0–1000 ms)</label>
-          <input id="p_glideStrength" type="range" min="0" max="100" step="1">
+          <label for="p_glideStrength">Duration (0–4000 ms)</label>
+          <input id="p_glideStrength" type="range" min="0" max="400" step="1">
           <output id="o_glideStrength"></output>
         </div>
       </fieldset>
@@ -1311,7 +1311,7 @@
   var numbers = {  // key: [min, max, decimals, unit, label]
     speed: [0.25, 3, 2, '×', 'Pointer speed ×'],
     accelStrength: [0, 100, 0, '', 'Accel strength'],
-    glideStrength: [0, 100, 0, '', 'Glide duration'],
+    glideStrength: [0, 400, 0, '', 'Glide duration'],
     glideFloor: [0, 1500, 0, ' px/s', 'Glide floor'],
     glideCap: [100, 3000, 0, '', 'Glide speed cap'],
     glideDivisor: [400, 6000, 0, '', 'Distance divisor'],
@@ -1323,7 +1323,7 @@
     releaseMs: [4, 150, 0, ' ms', 'Release'],
     speedCap: [400, 4000, 0, ' px/s', 'Finger speed cap'],
     pauseMs: [20, 300, 0, ' ms', 'Pause reset'],
-    tauMs: [30, 800, 1, ' ms', 'Time constant τ'],
+    tauMs: [30, 3200, 1, ' ms', 'Time constant τ'],
     expMin: [5, 120, 0, ' px/s', 'Stop speed']
   };
 
