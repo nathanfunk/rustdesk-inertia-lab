@@ -23,7 +23,7 @@
   @media (max-width: 420px) { .row > label { flex-basis: 118px; } .row > output { flex-basis: 54px; } }
   .deskwrap, #stage { position: relative; background: #000; border: 1px solid var(--line); border-radius: 10px; overflow: hidden;
       display: flex; align-items: center; justify-content: center;
-      aspect-ratio: 16 / 9; touch-action: none; user-select: none; -webkit-user-select: none; cursor: crosshair; }
+      aspect-ratio: 16 / 9; touch-action: none; user-select: none; -webkit-user-select: none; cursor: none; }
   @media (max-width: 900px) and (pointer: coarse) { #stage { aspect-ratio: auto; height: 56vh; min-height: 270px; } }
   canvas#desk { display: block; touch-action: none; }
   .hint { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); max-width: 92%;
@@ -111,14 +111,14 @@
         <div class="row">
           <label for="p_model">Glide model</label>
           <select id="p_model">
-            <option value="quad">RustDesk PR — ease-out quad, fixed duration</option>
+            <option value="quad">PR #17207 — ease-out quad, fixed duration</option>
             <option value="exp">Exponential decay (viscous drag, iOS-style)</option>
             <option value="off">No glide</option>
           </select>
         </div>
         <div class="row" data-model="exp">
           <label for="p_tauMs">τ (decay time)</label>
-          <input id="p_tauMs" type="range" min="30" max="800" step="5">
+          <input id="p_tauMs" type="range" min="30" max="800" step="0.5">
           <output id="o_tauMs"></output>
         </div>
         <div class="row" data-model="exp">
@@ -219,21 +219,21 @@
     tauMs: 'tau', expMin: 'em'
   };
   var PRESETS = [
-    { name: 'RustDesk PR #17207 — as proposed',
+    { name: 'iOS .fast — default',
+      note: 'exponential τ 99.5 ms (0.99/ms) · accel off · no glide floor',
+      v: { model: 'exp', tauMs: 99.5, expMin: 20, accel: 0, glideFloor: 0 } },
+    { name: 'iOS .normal',
+      note: 'exponential τ 499.5 ms (0.998/ms) · accel off · no glide floor',
+      v: { model: 'exp', tauMs: 499.5, expMin: 20, accel: 0, glideFloor: 0 } },
+    { name: 'PR #17207 — as proposed',
       note: 'quad glide 500 ms · accel 50 (≤2.15×) · floors 650/180 px/s',
       v: {} },
-    { name: 'RustDesk PR + gentle glide',
+    { name: 'PR #17207 + gentle glide',
       note: 'quad glide 250 ms · accel 30',
       v: { glideStrength: 25, accelStrength: 30 } },
-    { name: 'RustDesk PR, glide only (no accel)',
+    { name: 'PR #17207, glide only (no accel)',
       note: 'quad glide 500 ms · accel off',
       v: { accel: 0 } },
-    { name: 'iOS .normal reference',
-      note: 'exponential τ 499.5 ms (0.998/ms) · accel off · no floor',
-      v: { model: 'exp', tauMs: 499.5, expMin: 20, accel: 0, glideFloor: 0 } },
-    { name: 'iOS .fast reference',
-      note: 'exponential τ 99.5 ms (0.99/ms) · accel off · no floor',
-      v: { model: 'exp', tauMs: 99.5, expMin: 20, accel: 0, glideFloor: 0 } },
     { name: 'Baseline — no inertia',
       note: '1:1 pointer, no glide, no accel',
       v: { model: 'off', accel: 0, glide: 0 } }
@@ -516,15 +516,24 @@
       ctx.beginPath(); ctx.arc(tg.x, tg.y, 4, 0, Math.PI * 2); ctx.fillStyle = '#bbf7d0'; ctx.fill();
     }
 
-    // pointer: circle with crosshair
-    ctx.beginPath(); ctx.arc(pointer.x, pointer.y, 11, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(255,255,255,0.92)'; ctx.fill();
-    ctx.lineWidth = 3; ctx.strokeStyle = '#0b0f14'; ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(pointer.x - 20, pointer.y); ctx.lineTo(pointer.x - 12, pointer.y);
-    ctx.moveTo(pointer.x + 12, pointer.y); ctx.lineTo(pointer.x + 20, pointer.y);
-    ctx.moveTo(pointer.x, pointer.y - 20); ctx.lineTo(pointer.x, pointer.y - 12);
-    ctx.moveTo(pointer.x, pointer.y + 12); ctx.lineTo(pointer.x, pointer.y + 20);
-    ctx.strokeStyle = 'rgba(62,166,255,0.9)'; ctx.lineWidth = 2.5; ctx.stroke();
+    // pointer: standard arrow cursor (tip at pointer.x, pointer.y)
+    drawArrow(pointer.x, pointer.y);
+  }
+
+  var ARROW = [[0, 0], [0, 18], [4, 14], [7, 21], [10.5, 19.5], [7.5, 12.5], [13, 12.5]];
+  function arrowPath(ox, oy, s) {
+    ctx.beginPath();
+    ctx.moveTo(ox, oy);
+    for (var i = 1; i < ARROW.length; i++) ctx.lineTo(ox + ARROW[i][0] * s, oy + ARROW[i][1] * s);
+    ctx.closePath();
+  }
+  function drawArrow(x, y) {
+    var s = 1.9;
+    arrowPath(x + 2, y + 3, s);
+    ctx.fillStyle = 'rgba(0,0,0,0.4)'; ctx.fill();
+    arrowPath(x, y, s);
+    ctx.fillStyle = '#ffffff'; ctx.fill();
+    ctx.lineJoin = 'round'; ctx.lineWidth = 2.4; ctx.strokeStyle = '#0b0f14'; ctx.stroke();
   }
 
   function esc(s) { return String(s).replace(/[&<>]/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]; }); }
@@ -570,7 +579,7 @@
     releaseMs: [4, 150, 0, ' ms', 'Release'],
     speedCap: [400, 4000, 0, ' px/s', 'Finger speed cap'],
     pauseMs: [20, 300, 0, ' ms', 'Pause reset'],
-    tauMs: [30, 800, 0, ' ms', 'Time constant τ'],
+    tauMs: [30, 800, 1, ' ms', 'Time constant τ'],
     expMin: [5, 120, 0, ' px/s', 'Stop speed']
   };
 
@@ -753,7 +762,7 @@
   // ---------- boot ----------
   buildControls();
   buildPresets();
-  if (!readURL()) resetP(null);
+  if (!readURL()) resetP(PRESETS[0].v);
   syncUI();
   pushURL();
   fitCanvas();

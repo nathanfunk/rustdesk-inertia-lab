@@ -42,7 +42,8 @@ so a shared link reproduces exact parameters.
 - **Units** — all thresholds are CSS px/s of finger travel, as in the PR. Remote movement is
   `CSS px × 1920 / displayedWidth × pointer speed` (display-proportional by default).
 
-Presets: RustDesk PR as proposed, gentler glide, glide-only, iOS `.normal`, iOS `.fast`, baseline.
+Presets: iOS `.fast` (default, τ = 99.5 ms), iOS `.normal`, PR #17207 as proposed,
+PR #17207 + gentle glide, PR #17207 glide only, and the no-inertia baseline.
 
 ## Reporting
 
